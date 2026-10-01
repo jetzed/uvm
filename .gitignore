@@ -1,0 +1,29 @@
+# Go binaries and build artifacts
+bin/
+dist/
+*.exe
+*.dll
+*.so
+*.dylib
+
+# Virtual machine storage & images
+*.raw
+*.qcow2
+*.img
+*.vmdk
+*.vhdx
+*.vhd
+*.iso
+*.fd
+
+# Runtime data & logs
+*.log
+*.pid
+*.lock
+
+# Package manager and temporary files
+vendor/
+*.zip
+*.tar.gz
+.DS_Store
+Thumbs.db
