@@ -1,7 +1,90 @@
 # UVM — Unified Virtual Machine Manager
 
-A lightweight, unopinionated CLI tool to orchestrate virtual machines across multiple hypervisors and custom emulator runtimes.
+[![Go Version](https://img.shields.io/badge/Go-1.22%2B-blue.svg)](https://golang.org)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](https://github.com)
+[![License](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
 
-## Status
+> **UVM (Unified Virtual Machine Manager)** is a lightweight, cross-platform CLI tool designed to orchestrate and manage modern virtual machines across multiple hypervisors and custom emulator runtimes with native performance, zero state garbage, and zero friction.
 
-Early development and architectural design phase.
+---
+
+## 🌟 Highlights
+
+- **Multi-Runtime Orchestration:** Seamlessly switch between upstream QEMU, specialized forks (such as **WinQ-EMU** with Vulkan Venus 3D passthrough), and native hypervisors (WHPX / Hyper-V on Windows, KVM on Linux).
+- **Zero-Install & Self-Bootstrapping:** Single portable binary (`uvm` / `uvm.exe`). Automatically downloads, verifies (SHA-256), and isolates custom runtimes into user data directories.
+- **Pure Stateless Bundles (Zero State Garbage):** Eliminates artificial lock files (`.lock`) and PID files (`.pid`). Machine directories stay 100% clean, persistent, and crash-proof.
+- **Native Block-Layer Concurrency:** Trusts QEMU's native kernel-level image locking (`file.locking=on`) to prevent split-brain disk corruption while enabling concurrent multi-VM execution.
+- **Stateless Control via QMP:** Integrates QEMU Monitor Protocol for clean ACPI powerdown (`uvm stop`) and real-time status inspection (`uvm status`) without OS process table guessing.
+- **Declarative Machine Bundles (`vm.yaml`):** Each VM is a clean, self-contained bundle containing configuration, disk images, and NVRAM state.
+- **Hardware Acceleration Profiles:** First-class support for:
+  - **Venus 3D (Vulkan)** & VirGL (OpenGL) hardware passthrough
+  - VirtIO Sound Duplex & Intel HDA
+  - Multi-touch pinch/zoom gestures via VirtIO Tablet
+  - Dynamic Memory Ballooning with `free-page-reporting`
+- **Standardized Storage Hierarchy:** Strict separation between repository source code, system runtimes, ISO caches, and machine disks conforming to Windows Known Folders and Linux XDG specifications.
+
+---
+
+## 📂 Standard Directory Hierarchy
+
+UVM strictly follows OS standard filesystem conventions:
+
+| Component         | Windows (`%LOCALAPPDATA%\uvm`)                    | Linux (`$XDG_DATA_HOME/uvm`)                      |
+| :---------------- | :------------------------------------------------ | :------------------------------------------------ |
+| **Runtimes**      | `%LOCALAPPDATA%\uvm\runtimes\<flavor>-<version>\` | `~/.local/share/uvm/runtimes/<flavor>-<version>/` |
+| **Machines**      | `%LOCALAPPDATA%\uvm\machines\<vm-name>\`          | `~/.local/share/uvm/machines/<vm-name>/`          |
+| **ISO Cache**     | `%LOCALAPPDATA%\uvm\cache\iso\`                   | `~/.cache/uvm/iso/`                               |
+| **Global Config** | `%APPDATA%\uvm\config.yaml`                       | `~/.config/uvm/config.yaml`                       |
+
+---
+
+## 🚀 Quick Start
+
+### 1. Self-Installation (Optional)
+
+```bash
+# Windows
+uvm setup
+
+# Linux / macOS
+uvm setup
+```
+
+### 2. Initialize a New Machine
+
+```bash
+uvm init my-arch --template omarchy-venus3d --disk 60G
+```
+
+### 3. Start, Stop & Monitor
+
+```bash
+# Start VM
+uvm start my-arch
+
+# Query real-time status via QMP
+uvm status my-arch
+
+# Graceful ACPI shutdown via QMP
+uvm stop my-arch
+
+# View console logs
+uvm logs my-arch
+```
+
+---
+
+## 📑 Documentation
+
+- [Architecture & Design Principles](docs/architecture.md)
+- [Architecture Decision Records (ADRs)](docs/adr/README.md)
+- [QEMU Flag Compiler & Hardware Specification](docs/qemu-flag-compiler-spec.md)
+- [CLI Specification & Configuration Schema](docs/specification.md)
+- [Templates & Remote Catalog](docs/templates.md)
+- [Go Implementation Blueprint](docs/implementation-plan.md)
+
+---
+
+## 📜 License
+
+Licensed under the [Apache License, Version 2.0](LICENSE).
