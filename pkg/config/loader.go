@@ -1,0 +1,179 @@
+package config
+
+import (
+	"fmt"
+	"os"
+	"path/filepath"
+	"runtime"
+
+	"gopkg.in/yaml.v3"
+)
+
+// LoadVMConfig reads and parses a vm.yaml configuration file from disk.
+func LoadVMConfig(filePath string) (*VMConfig, error) {
+	data, err := os.ReadFile(filePath)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read vm config at %s: %w", filePath, err)
+	}
+
+	var cfg VMConfig
+	if err := yaml.Unmarshal(data, &cfg); err != nil {
+		return nil, fmt.Errorf("failed to parse YAML in %s: %w", filePath, err)
+	}
+
+	ApplyDefaults(&cfg)
+	if err := ValidateVMConfig(&cfg); err != nil {
+		return nil, fmt.Errorf("invalid vm config in %s: %w", filePath, err)
+	}
+
+	return &cfg, nil
+}
+
+// ApplyDefaults assigns sensible default values to unpopulated fields.
+func ApplyDefaults(cfg *VMConfig) {
+	if cfg.Version == "" {
+		cfg.Version = "1"
+	}
+	if cfg.Runtime.Flavor == "" {
+		cfg.Runtime.Flavor = "winq-emu"
+	}
+	if cfg.Runtime.Version == "" {
+		cfg.Runtime.Version = "alpha10"
+	}
+	if cfg.Hardware.CPU.Cores <= 0 {
+		cfg.Hardware.CPU.Cores = 4
+	}
+	if cfg.Hardware.CPU.Sockets <= 0 {
+		cfg.Hardware.CPU.Sockets = 1
+	}
+	if cfg.Hardware.CPU.Threads <= 0 {
+		cfg.Hardware.CPU.Threads = 1
+	}
+	if cfg.Hardware.CPU.Model == "" {
+		cfg.Hardware.CPU.Model = "host"
+	}
+	if cfg.Hardware.Memory.Size == "" {
+		cfg.Hardware.Memory.Size = "8G"
+	}
+	if cfg.Acceleration.Mode == "" {
+		if cfg.OS == "windows" {
+			cfg.Acceleration.Mode = "hyperv-safe"
+		} else {
+			cfg.Acceleration.Mode = "raw-native"
+		}
+	}
+	if cfg.Graphics.Mode == "" {
+		if cfg.OS == "windows" {
+			cfg.Graphics.Mode = "virtio-2d"
+		} else {
+			cfg.Graphics.Mode = "venus-3d"
+		}
+	}
+	if cfg.Graphics.Display == "" {
+		cfg.Graphics.Display = "sdl"
+	}
+	if cfg.Graphics.Mode == "venus-3d" && cfg.Graphics.HostMemory == "" {
+		cfg.Graphics.HostMemory = "4G"
+	}
+	if cfg.Firmware.Type == "" {
+		cfg.Firmware.Type = "uefi"
+	}
+	if cfg.Firmware.Type == "uefi" && cfg.Firmware.Vars == "" {
+		cfg.Firmware.Vars = "edk2-i386-vars.fd"
+	}
+	if cfg.Network.Mode == "" {
+		cfg.Network.Mode = "nat-portfwd"
+	}
+	if cfg.Peripherals.Audio == "" {
+		if cfg.OS == "windows" {
+			cfg.Peripherals.Audio = "intel-hda"
+		} else {
+			cfg.Peripherals.Audio = "virtio"
+		}
+	}
+	if cfg.Peripherals.Pointer == "" {
+		if cfg.OS == "windows" {
+			cfg.Peripherals.Pointer = "tablet"
+		} else {
+			cfg.Peripherals.Pointer = "tablet-pinch"
+		}
+	}
+	if cfg.Peripherals.Keyboard == "" {
+		cfg.Peripherals.Keyboard = "virtio"
+	}
+
+	for i := range cfg.Storage.Disks {
+		if cfg.Storage.Disks[i].Format == "" {
+			cfg.Storage.Disks[i].Format = DetectDiskFormat(cfg.Storage.Disks[i].Path)
+		}
+		if cfg.Storage.Disks[i].Cache == "" {
+			cfg.Storage.Disks[i].Cache = "writeback"
+		}
+		if cfg.Storage.Disks[i].AIO == "" {
+			cfg.Storage.Disks[i].AIO = "threads"
+		}
+	}
+}
+
+// DetectDiskFormat inspects file extension to determine the QEMU driver format.
+func DetectDiskFormat(path string) string {
+	ext := filepath.Ext(path)
+	switch ext {
+	case ".raw", ".img":
+		return "raw"
+	case ".qcow2":
+		return "qcow2"
+	case ".vhdx":
+		return "vhdx"
+	case ".vhd":
+		return "vpc"
+	case ".vmdk":
+		return "vmdk"
+	default:
+		return "raw"
+	}
+}
+
+// FindVMConfig locates vm.yaml or vm.yml within the specified directory.
+func FindVMConfig(dir string) (string, error) {
+	candidates := []string{"vm.yaml", "vm.yml"}
+	for _, c := range candidates {
+		fullPath := filepath.Join(dir, c)
+		if fi, err := os.Stat(fullPath); err == nil && !fi.IsDir() {
+			return fullPath, nil
+		}
+	}
+	return "", fmt.Errorf("no vm.yaml found in %s", dir)
+}
+
+// GetStandardPaths returns default OS directory hierarchy paths.
+func GetStandardPaths() PathsConfig {
+	home, _ := os.UserHomeDir()
+	if runtime.GOOS == "windows" {
+		localAppData := os.Getenv("LOCALAPPDATA")
+		if localAppData == "" {
+			localAppData = filepath.Join(home, "AppData", "Local")
+		}
+		uvmBase := filepath.Join(localAppData, "uvm")
+		return PathsConfig{
+			Machines: filepath.Join(uvmBase, "machines"),
+			Runtimes: filepath.Join(uvmBase, "runtimes"),
+			Cache:    filepath.Join(uvmBase, "cache"),
+		}
+	}
+
+	dataHome := os.Getenv("XDG_DATA_HOME")
+	if dataHome == "" {
+		dataHome = filepath.Join(home, ".local", "share")
+	}
+	cacheHome := os.Getenv("XDG_CACHE_HOME")
+	if cacheHome == "" {
+		cacheHome = filepath.Join(home, ".cache")
+	}
+
+	return PathsConfig{
+		Machines: filepath.Join(dataHome, "uvm", "machines"),
+		Runtimes: filepath.Join(dataHome, "uvm", "runtimes"),
+		Cache:    filepath.Join(cacheHome, "uvm"),
+	}
+}

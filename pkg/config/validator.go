@@ -1,0 +1,58 @@
+package config
+
+import (
+	"fmt"
+	"strings"
+)
+
+// ValidateVMConfig validates essential configuration parameters.
+func ValidateVMConfig(cfg *VMConfig) error {
+	if strings.TrimSpace(cfg.Name) == "" {
+		return fmt.Errorf("machine name cannot be empty")
+	}
+
+	if cfg.Hardware.CPU.Cores <= 0 {
+		return fmt.Errorf("cpu cores must be greater than 0, got %d", cfg.Hardware.CPU.Cores)
+	}
+
+	validAccel := map[string]bool{
+		"raw-native":  true,
+		"hyperv-safe": true,
+		"hyperv-perf": true,
+		"tcg":         true,
+	}
+	if !validAccel[cfg.Acceleration.Mode] {
+		return fmt.Errorf("unsupported acceleration mode '%s'", cfg.Acceleration.Mode)
+	}
+
+	validGfx := map[string]bool{
+		"venus-3d":  true,
+		"virgl-3d":  true,
+		"virtio-2d": true,
+		"vga":       true,
+		"headless":  true,
+	}
+	if !validGfx[cfg.Graphics.Mode] {
+		return fmt.Errorf("unsupported graphics mode '%s'", cfg.Graphics.Mode)
+	}
+
+	validNet := map[string]bool{
+		"nat-portfwd":   true,
+		"nat":           true,
+		"isolated":      true,
+		"tap":           true,
+		"hyperv-switch": true,
+		"none":          true,
+	}
+	if !validNet[cfg.Network.Mode] {
+		return fmt.Errorf("unsupported network mode '%s'", cfg.Network.Mode)
+	}
+
+	for _, p := range cfg.Network.Ports {
+		if p.Host <= 0 || p.Guest <= 0 {
+			return fmt.Errorf("invalid port forward %d:%d (ports must be > 0)", p.Host, p.Guest)
+		}
+	}
+
+	return nil
+}
