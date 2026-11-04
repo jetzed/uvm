@@ -1,0 +1,157 @@
+package compiler
+
+import (
+	"strings"
+	"testing"
+	"uvm/pkg/config"
+)
+
+func TestCompileLinuxVenus3D(t *testing.T) {
+	cfg := &config.VMConfig{
+		Name: "arch-omarchy",
+		OS:   "linux",
+		Hardware: config.HardwareConfig{
+			CPU: config.CPUConfig{
+				Cores:   4,
+				Sockets: 1,
+				Threads: 1,
+				Model:   "host",
+			},
+			Memory: config.MemoryConfig{
+				Size:              "12G",
+				Balloon:           true,
+				FreePageReporting: true,
+			},
+		},
+		Acceleration: config.AccelConfig{
+			Mode: "raw-native",
+		},
+		Graphics: config.GraphicsConfig{
+			Mode:       "venus-3d",
+			HostMemory: "6G",
+			Display:    "sdl",
+			GL:         true,
+		},
+		Storage: config.StorageConfig{
+			Disks: []config.DiskConfig{
+				{
+					Path:   "arch.raw",
+					Format: "raw",
+					Cache:  "writeback",
+					AIO:    "threads",
+				},
+			},
+		},
+		Firmware: config.FirmwareConfig{
+			Type: "uefi",
+			Vars: "edk2-i386-vars.fd",
+		},
+		Network: config.NetworkConfig{
+			Mode: "nat-portfwd",
+			Ports: []config.PortConfig{
+				{Host: 2223, Guest: 22, Protocol: "tcp"},
+				{Host: 3390, Guest: 3389, Protocol: "tcp"},
+			},
+		},
+		Peripherals: config.PeripheralsConfig{
+			Audio:     "virtio",
+			Pointer:   "tablet-pinch",
+			Keyboard:  "virtio",
+			RNG:       true,
+			SerialLog: "serial.log",
+		},
+	}
+
+	args, err := Compile(cfg, `C:\runtimes\share`, "4444")
+	if err != nil {
+		t.Fatalf("Compile returned error: %v", err)
+	}
+
+	cmdStr := strings.Join(args, " ")
+
+	// Parity assertions
+	assertions := []string{
+		"-name arch-omarchy",
+		"-machine q35",
+		"-m 12G",
+		"-rtc base=utc",
+		"-accel whpx -cpu host",
+		"-device virtio-vga-gl,blob=on,hostmem=6G,venus=on -display sdl,gl=on",
+		"-drive file=arch.raw,if=virtio,format=raw,cache=writeback,aio=threads,discard=unmap,detect-zeroes=unmap",
+		"-drive if=pflash,format=raw,unit=0,readonly=on,file=C:\\runtimes\\share\\edk2-x86_64-code.fd",
+		"-drive if=pflash,format=raw,unit=1,file=edk2-i386-vars.fd",
+		"-netdev user,id=net0,hostfwd=tcp::2223-:22,hostfwd=tcp::3390-:3389 -device virtio-net-pci,netdev=net0",
+		"-device virtio-sound-pci,audiodev=snd0",
+		"-device virtio-tablet-pci -device virtio-pinch-pci",
+		"-device virtio-keyboard-pci",
+		"-device virtio-balloon-pci,free-page-reporting=on",
+		"-serial file:serial.log",
+		"-qmp tcp:127.0.0.1:4444,server,nowait",
+	}
+
+	for _, a := range assertions {
+		if !strings.Contains(cmdStr, a) {
+			t.Errorf("expected command to contain [%s], but not found in:\n%s", a, cmdStr)
+		}
+	}
+}
+
+func TestCompileWindowsSafeHyperV(t *testing.T) {
+	cfg := &config.VMConfig{
+		Name: "win11-box",
+		OS:   "windows",
+		Hardware: config.HardwareConfig{
+			CPU: config.CPUConfig{
+				Cores:   4,
+				Sockets: 1,
+				Threads: 1,
+				Model:   "host",
+			},
+			Memory: config.MemoryConfig{
+				Size: "8G",
+			},
+		},
+		Acceleration: config.AccelConfig{
+			Mode: "hyperv-safe",
+		},
+		Graphics: config.GraphicsConfig{
+			Mode:    "virtio-2d",
+			Display: "sdl",
+		},
+		Storage: config.StorageConfig{
+			Disks: []config.DiskConfig{
+				{
+					Path:   "win.vhdx",
+					Format: "vhdx",
+					Cache:  "writeback",
+				},
+			},
+		},
+		Peripherals: config.PeripheralsConfig{
+			Audio:   "intel-hda",
+			Pointer: "tablet",
+		},
+	}
+
+	args, err := Compile(cfg, "", "")
+	if err != nil {
+		t.Fatalf("Compile returned error: %v", err)
+	}
+
+	cmdStr := strings.Join(args, " ")
+
+	assertions := []string{
+		"-rtc base=localtime",
+		"-accel whpx,kernel-irqchip=off -cpu host,hv_relaxed,hv_spinlocks=0x1fff,hv_vapic,hv_time",
+		"-vga none -device virtio-gpu-pci,id=gpu0 -display sdl",
+		"-drive file=win.vhdx,if=virtio,format=vhdx,cache=writeback,discard=unmap,detect-zeroes=unmap",
+		"-device intel-hda -device hda-output,audiodev=snd0",
+		"-usb -device usb-tablet",
+	}
+
+	for _, a := range assertions {
+		if !strings.Contains(cmdStr, a) {
+			t.Errorf("expected command to contain [%s], but not found in:\n%s", a, cmdStr)
+		}
+	}
+}
