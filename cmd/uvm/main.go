@@ -1,0 +1,359 @@
+package main
+
+import (
+	"flag"
+	"fmt"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"uvm/pkg/compiler"
+	"uvm/pkg/config"
+	"uvm/pkg/doctor"
+	"uvm/pkg/runtime"
+	"uvm/pkg/supervisor"
+	"uvm/pkg/template"
+)
+
+const version = "0.1.0"
+
+func main() {
+	if len(os.Args) < 2 {
+		printHelp()
+		os.Exit(0)
+	}
+
+	cmd := os.Args[1]
+
+	switch cmd {
+	case "version", "--version", "-v":
+		fmt.Printf("UVM (Unified Virtual Machine Manager) version %s\n", version)
+
+	case "help", "--help", "-h":
+		printHelp()
+
+	case "start":
+		handleStart(os.Args[2:])
+
+	case "stop":
+		handleStop(os.Args[2:])
+
+	case "status":
+		handleStatus(os.Args[2:])
+
+	case "logs":
+		handleLogs(os.Args[2:])
+
+	case "init":
+		handleInit(os.Args[2:])
+
+	case "list":
+		handleList()
+
+	case "doctor":
+		handleDoctor()
+
+	case "setup":
+		handleSetup()
+
+	default:
+		fmt.Printf("Unknown command '%s'. Run 'uvm help' for usage.\n", cmd)
+		os.Exit(1)
+	}
+}
+
+func printHelp() {
+	fmt.Printf(`UVM — Unified Virtual Machine Manager (v%s)
+
+USAGE:
+  uvm <command> [options]
+
+COMMANDS:
+  start [name]        Boot a virtual machine (target directory or machine name)
+  stop <name>         Gracefully shutdown a running VM via QMP ACPI signal
+  status [name]       Inspect live runtime status over QMP
+  logs <name>         Display guest serial console output
+  init <name>         Initialize a new VM directory with vm.yaml
+  list                List registered machines in standard storage
+  doctor              Validate host hypervisor and runtime availability
+  setup               Self-install UVM binary to user bin and register PATH
+  version             Print version information
+
+FLAGS (for 'start'):
+  -g, --gui           Launch detached windowless GUI mode (w.exe)
+  -d, --debug         Enable verbose hardware logging
+      --dry-run       Compile and print QEMU command arguments without launching
+  -c, --config        Explicit path to vm.yaml
+`, version)
+}
+
+func resolveVMDir(target string) (string, string, error) {
+	if target == "" || target == "." {
+		cwd, err := os.Getwd()
+		if err != nil {
+			return "", "", err
+		}
+		cfgPath, err := config.FindVMConfig(cwd)
+		if err != nil {
+			return "", "", err
+		}
+		return cwd, cfgPath, nil
+	}
+
+	// Check if target is a path
+	if fi, err := os.Stat(target); err == nil && fi.IsDir() {
+		cfgPath, err := config.FindVMConfig(target)
+		if err != nil {
+			return "", "", err
+		}
+		absDir, _ := filepath.Abs(target)
+		return absDir, cfgPath, nil
+	}
+
+	// Check standard machines store: %LOCALAPPDATA%\uvm\machines\<target>
+	paths := config.GetStandardPaths()
+	machineDir := filepath.Join(paths.Machines, target)
+	if fi, err := os.Stat(machineDir); err == nil && fi.IsDir() {
+		cfgPath, err := config.FindVMConfig(machineDir)
+		if err != nil {
+			return "", "", err
+		}
+		return machineDir, cfgPath, nil
+	}
+
+	return "", "", fmt.Errorf("machine or directory '%s' not found", target)
+}
+
+func handleStart(args []string) {
+	fs := flag.NewFlagSet("start", flag.ExitOnError)
+	gui := fs.Bool("gui", false, "Launch in windowless GUI mode")
+	fs.BoolVar(gui, "g", false, "Launch in windowless GUI mode (shorthand)")
+	debug := fs.Bool("debug", false, "Enable verbose hardware logging")
+	fs.BoolVar(debug, "d", false, "Enable verbose hardware logging (shorthand)")
+	dryRun := fs.Bool("dry-run", false, "Print command without executing")
+	configPath := fs.String("config", "", "Custom path to vm.yaml")
+	fs.StringVar(configPath, "c", "", "Custom path to vm.yaml (shorthand)")
+
+	var target string
+	var flagArgs []string
+	for _, a := range args {
+		if strings.HasPrefix(a, "-") {
+			flagArgs = append(flagArgs, a)
+		} else if target == "" {
+			target = a
+		} else {
+			flagArgs = append(flagArgs, a)
+		}
+	}
+	_ = fs.Parse(flagArgs)
+
+	var vmDir, cfgFile string
+	var err error
+
+	if *configPath != "" {
+		cfgFile = *configPath
+		vmDir = filepath.Dir(cfgFile)
+	} else {
+		vmDir, cfgFile, err = resolveVMDir(target)
+		if err != nil {
+			fmt.Printf("[ERROR] %v\n", err)
+			os.Exit(1)
+		}
+	}
+
+	cfg, err := config.LoadVMConfig(cfgFile)
+	if err != nil {
+		fmt.Printf("[ERROR] %v\n", err)
+		os.Exit(1)
+	}
+
+	env, err := runtime.ResolveEnvironment(cfg)
+	if err != nil {
+		fmt.Printf("[ERROR] %v\n", err)
+		os.Exit(1)
+	}
+
+	qmpPort, _ := runtime.FindFreePort()
+	qmpStr := strconv.Itoa(qmpPort)
+
+	qemuArgs, err := compiler.Compile(cfg, env.ShareDir, qmpStr)
+	if err != nil {
+		fmt.Printf("[ERROR] Compilation failed: %v\n", err)
+		os.Exit(1)
+	}
+
+	targetExe := env.QemuExe
+	if *gui && env.QemuExeW != "" {
+		targetExe = env.QemuExeW
+	}
+
+	if *dryRun {
+		fmt.Println("[DRY-RUN] Compiled QEMU Command:")
+		fmt.Printf("%s %s\n", targetExe, strings.Join(qemuArgs, " "))
+		return
+	}
+
+	if !*gui {
+		supervisor.PrintHardwareBanner(cfg, targetExe, qmpStr)
+		fmt.Printf("Starting %s VM with %s...\n", cfg.Name, filepath.Base(targetExe))
+	}
+
+	launchOpts := supervisor.LaunchOptions{
+		Executable: targetExe,
+		Args:       qemuArgs,
+		WorkDir:    vmDir,
+		GuiMode:    *gui,
+		DebugMode:  *debug,
+	}
+
+	if err := supervisor.Launch(launchOpts); err != nil {
+		fmt.Printf("\n[ERROR] %v\n", err)
+		os.Exit(1)
+	}
+}
+
+func handleStop(args []string) {
+	if len(args) < 1 {
+		fmt.Println("Usage: uvm stop <machine-name>")
+		os.Exit(1)
+	}
+	target := args[0]
+	_, _, err := resolveVMDir(target)
+	if err != nil {
+		fmt.Printf("[ERROR] %v\n", err)
+		os.Exit(1)
+	}
+
+	// Connect to default QMP port or socket
+	fmt.Printf("Sending ACPI powerdown signal to '%s' via QMP...\n", target)
+	client := supervisor.NewQMPClient("127.0.0.1:4444")
+	if err := client.Powerdown(); err != nil {
+		fmt.Printf("[INFO] %v\n", err)
+	} else {
+		fmt.Printf("ACPI shutdown initiated cleanly for '%s'.\n", target)
+	}
+}
+
+func handleStatus(args []string) {
+	target := ""
+	if len(args) > 0 {
+		target = args[0]
+	}
+	vmDir, _, err := resolveVMDir(target)
+	if err != nil {
+		fmt.Printf("[ERROR] %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Printf("Checking status for VM in: %s\n", vmDir)
+	client := supervisor.NewQMPClient("127.0.0.1:4444")
+	st, err := client.QueryStatus()
+	if err != nil {
+		fmt.Printf("Status: OFFLINE (%v)\n", err)
+		return
+	}
+	fmt.Printf("Status: ONLINE | State: %s | Running: %v\n", st.Status, st.Running)
+}
+
+func handleLogs(args []string) {
+	if len(args) < 1 {
+		fmt.Println("Usage: uvm logs <machine-name>")
+		os.Exit(1)
+	}
+	vmDir, _, err := resolveVMDir(args[0])
+	if err != nil {
+		fmt.Printf("[ERROR] %v\n", err)
+		os.Exit(1)
+	}
+
+	logFile := filepath.Join(vmDir, "serial.log")
+	data, err := os.ReadFile(logFile)
+	if err != nil {
+		fmt.Printf("No serial log found at %s\n", logFile)
+		return
+	}
+	fmt.Println(string(data))
+}
+
+func handleInit(args []string) {
+	if len(args) < 1 {
+		fmt.Println("Usage: uvm init <machine-name>")
+		os.Exit(1)
+	}
+	name := args[0]
+	paths := config.GetStandardPaths()
+	targetDir := filepath.Join(paths.Machines, name)
+
+	if err := os.MkdirAll(targetDir, 0755); err != nil {
+		fmt.Printf("[ERROR] Failed to create machine directory: %v\n", err)
+		os.Exit(1)
+	}
+
+	sample := template.GetMinimalSample()
+	content := strings.ReplaceAll(string(sample), "minimal-vm", name)
+
+	destPath := filepath.Join(targetDir, "vm.yaml")
+	if err := os.WriteFile(destPath, []byte(content), 0644); err != nil {
+		fmt.Printf("[ERROR] Failed to write vm.yaml: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Printf("Initialized virtual machine '%s' at:\n%s\n", name, destPath)
+}
+
+func handleList() {
+	paths := config.GetStandardPaths()
+	fmt.Printf("Machines Store: %s\n\n", paths.Machines)
+
+	entries, err := os.ReadDir(paths.Machines)
+	if err != nil {
+		fmt.Println("No machines found or store directory not created yet.")
+		return
+	}
+
+	count := 0
+	for _, e := range entries {
+		if e.IsDir() {
+			cfgPath := filepath.Join(paths.Machines, e.Name(), "vm.yaml")
+			if _, err := os.Stat(cfgPath); err == nil {
+				fmt.Printf("  • %-20s [%s]\n", e.Name(), cfgPath)
+				count++
+			}
+		}
+	}
+
+	if count == 0 {
+		fmt.Println("  (No machines configured yet. Run 'uvm init <name>' to create one).")
+	}
+}
+
+func handleDoctor() {
+	fmt.Println("UVM Doctor Diagnostics:")
+	fmt.Println("------------------------------------------------------------------------------")
+	results := doctor.RunDiagnostics()
+	for _, r := range results {
+		fmt.Printf("[%s] %-25s : %s\n", r.Status, r.Component, r.Details)
+	}
+	fmt.Println("------------------------------------------------------------------------------")
+}
+
+func handleSetup() {
+	exePath, err := os.Executable()
+	if err != nil {
+		fmt.Printf("[ERROR] %v\n", err)
+		os.Exit(1)
+	}
+
+	home, _ := os.UserHomeDir()
+	binDir := filepath.Join(home, "AppData", "Local", "uvm", "bin")
+	_ = os.MkdirAll(binDir, 0755)
+
+	dest := filepath.Join(binDir, filepath.Base(exePath))
+	data, err := os.ReadFile(exePath)
+	if err == nil {
+		_ = os.WriteFile(dest, data, 0755)
+	}
+
+	fmt.Printf("UVM binary installed to: %s\n", dest)
+	fmt.Println("Ensure this directory is added to your PATH environment variable.")
+}

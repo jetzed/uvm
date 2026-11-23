@@ -1,0 +1,43 @@
+version: "1"
+name: "minimal-vm"
+os: "other"
+
+runtime:
+  flavor: "system"
+  version: "default"
+
+hardware:
+  cpu:
+    cores: 2
+    model: "qemu64"
+  memory:
+    size: "2G"
+    balloon: false
+
+acceleration:
+  mode: "tcg"
+
+graphics:
+  mode: "vga"
+  display: "sdl"
+
+storage:
+  disks:
+    - path: "disk.qcow2"
+      size: "20G"
+      format: "qcow2"
+
+firmware:
+  type: "bios"
+
+network:
+  mode: "nat-portfwd"
+  ports:
+    - host: 2222
+      guest: 22
+      protocol: "tcp"
+
+peripherals:
+  audio: "none"
+  pointer: "tablet"
+  keyboard: "usb"
