@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
 	"strconv"
@@ -126,6 +127,29 @@ func resolveVMDir(target string) (string, string, error) {
 	return "", "", fmt.Errorf("machine or directory '%s' not found", target)
 }
 
+// separatePositionalAndFlags extracts the first non-flag positional argument as target
+// while keeping value-bearing flags (e.g. -c file.yaml) paired with their values.
+func separatePositionalAndFlags(args []string, valueFlags map[string]bool) (string, []string) {
+	var target string
+	var flagArgs []string
+
+	for i := 0; i < len(args); i++ {
+		a := args[i]
+		if strings.HasPrefix(a, "-") {
+			flagArgs = append(flagArgs, a)
+			if valueFlags[a] && !strings.Contains(a, "=") && i+1 < len(args) {
+				i++
+				flagArgs = append(flagArgs, args[i])
+			}
+		} else if target == "" {
+			target = a
+		} else {
+			flagArgs = append(flagArgs, a)
+		}
+	}
+	return target, flagArgs
+}
+
 func handleStart(args []string) {
 	fs := flag.NewFlagSet("start", flag.ExitOnError)
 	gui := fs.Bool("gui", false, "Launch in windowless GUI mode")
@@ -136,17 +160,10 @@ func handleStart(args []string) {
 	configPath := fs.String("config", "", "Custom path to vm.yaml")
 	fs.StringVar(configPath, "c", "", "Custom path to vm.yaml (shorthand)")
 
-	var target string
-	var flagArgs []string
-	for _, a := range args {
-		if strings.HasPrefix(a, "-") {
-			flagArgs = append(flagArgs, a)
-		} else if target == "" {
-			target = a
-		} else {
-			flagArgs = append(flagArgs, a)
-		}
-	}
+	target, flagArgs := separatePositionalAndFlags(args, map[string]bool{
+		"-c":       true,
+		"--config": true,
+	})
 	_ = fs.Parse(flagArgs)
 
 	var vmDir, cfgFile string
@@ -320,14 +337,31 @@ func handleLogs(args []string) {
 		os.Exit(1)
 	}
 
-	vmDir, _, err := resolveVMDir(target)
+	vmDir, cfgFile, err := resolveVMDir(target)
 	if err != nil {
 		fmt.Printf("[ERROR] %v\n", err)
 		os.Exit(1)
 	}
 
+	cfg, _ := config.LoadVMConfig(cfgFile)
+
+	resolveLogPath := func(configured, fallback string) string {
+		name := configured
+		if name == "" || name == "none" {
+			name = fallback
+		}
+		if filepath.IsAbs(name) {
+			return name
+		}
+		return filepath.Join(vmDir, name)
+	}
+
 	if showSerial {
-		serialFile := filepath.Join(vmDir, "serial0.log")
+		cfgSerial := ""
+		if cfg != nil {
+			cfgSerial = cfg.Logging.SerialLog
+		}
+		serialFile := resolveLogPath(cfgSerial, "serial0.log")
 		data, err := os.ReadFile(serialFile)
 		if err != nil {
 			// Fallback check for legacy serial.log
@@ -347,7 +381,11 @@ func handleLogs(args []string) {
 		return
 	}
 
-	logFile := filepath.Join(vmDir, "qemu.log")
+	cfgQemu := ""
+	if cfg != nil {
+		cfgQemu = cfg.Logging.QemuLog
+	}
+	logFile := resolveLogPath(cfgQemu, "qemu.log")
 	data, err := os.ReadFile(logFile)
 	if err != nil {
 		// Fallback check for legacy vm.log
@@ -368,29 +406,123 @@ func handleLogs(args []string) {
 }
 
 func handleInit(args []string) {
-	if len(args) < 1 {
-		fmt.Println("Usage: uvm init <machine-name> (or 'uvm create <machine-name>')")
+	fs := flag.NewFlagSet("init", flag.ExitOnError)
+	force := fs.Bool("force", false, "Overwrite existing vm.yaml if machine already exists")
+	fs.BoolVar(force, "f", false, "Overwrite existing vm.yaml (shorthand)")
+	qmpPortFlag := fs.Int("qmp-port", 0, "Explicit QMP port (0 = auto-allocate from 44000-44799)")
+
+	name, flagArgs := separatePositionalAndFlags(args, map[string]bool{
+		"--qmp-port": true,
+	})
+	_ = fs.Parse(flagArgs)
+
+	if name == "" {
+		fmt.Println("Usage: uvm init <machine-name> [--force] [--qmp-port <port>]")
+		fmt.Println("       uvm create <machine-name> [--force] [--qmp-port <port>]")
 		os.Exit(1)
 	}
-	name := args[0]
+
+	if err := config.ValidateMachineName(name); err != nil {
+		fmt.Printf("[ERROR] %v\n", err)
+		os.Exit(1)
+	}
+
 	paths := config.GetStandardPaths()
 	targetDir := filepath.Join(paths.Machines, name)
+	destPath := filepath.Join(targetDir, "vm.yaml")
+
+	if _, err := os.Stat(destPath); err == nil && !*force {
+		fmt.Printf("[ERROR] Machine '%s' already exists at %s (use --force to overwrite vm.yaml)\n", name, destPath)
+		os.Exit(1)
+	}
 
 	if err := os.MkdirAll(targetDir, 0755); err != nil {
 		fmt.Printf("[ERROR] Failed to create machine directory: %v\n", err)
 		os.Exit(1)
 	}
 
-	sample := template.GetSample()
-	content := strings.ReplaceAll(string(sample), "sample-vm", name)
+	qmpPort := *qmpPortFlag
+	if qmpPort == 0 {
+		used := runtime.CollectUsedQMPPorts(paths.Machines)
+		allocated, allocErr := runtime.AllocateFreePortInRange(runtime.DefaultQMPHost, runtime.DefaultQMPPortStart, runtime.DefaultQMPPortEnd, used)
+		if allocErr != nil {
+			qmpPort, _ = runtime.FindFreePort()
+		} else {
+			qmpPort = allocated
+		}
+	}
 
-	destPath := filepath.Join(targetDir, "vm.yaml")
+	sample := template.GetSample()
+	content := strings.ReplaceAll(string(sample), `name: "sample-vm"`, fmt.Sprintf(`name: "%s"`, name))
+	content = strings.Replace(content, "port: 44000", fmt.Sprintf("port: %d", qmpPort), 1)
+
 	if err := os.WriteFile(destPath, []byte(content), 0644); err != nil {
 		fmt.Printf("[ERROR] Failed to write vm.yaml: %v\n", err)
 		os.Exit(1)
 	}
 
-	fmt.Printf("Initialized virtual machine '%s' at:\n%s\n", name, destPath)
+	cfg, err := config.LoadVMConfig(destPath)
+	if err != nil {
+		fmt.Printf("[ERROR] Generated configuration failed validation: %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Printf("Initialized virtual machine '%s':\n", name)
+	fmt.Printf("  Config  : %s\n", destPath)
+	fmt.Printf("  QMP Port: %s:%d\n", cfg.QMP.Host, cfg.QMP.Port)
+
+	provisionStorageAndFirmware(cfg, targetDir)
+}
+
+func provisionStorageAndFirmware(cfg *config.VMConfig, targetDir string) {
+	env, err := runtime.ResolveEnvironment(cfg)
+	if err != nil {
+		fmt.Printf("  [Note] Skipping disk/UEFI provisioning (%v).\n", err)
+		return
+	}
+
+	// Provision primary virtual disk if missing and sized
+	if len(cfg.Storage.Disks) > 0 && cfg.Storage.Disks[0].Path != "" && cfg.Storage.Disks[0].Size != "" && env.QemuImg != "" {
+		d := cfg.Storage.Disks[0]
+		diskDest := d.Path
+		if !filepath.IsAbs(diskDest) {
+			diskDest = filepath.Join(targetDir, diskDest)
+		}
+		if _, err := os.Stat(diskDest); os.IsNotExist(err) {
+			if err := os.MkdirAll(filepath.Dir(diskDest), 0755); err == nil {
+				out, createErr := exec.Command(env.QemuImg, "create", "-f", d.Format, diskDest, d.Size).CombinedOutput()
+				if createErr != nil {
+					fmt.Printf("  [WARN] Failed to create disk %s: %v (%s)\n", diskDest, createErr, strings.TrimSpace(string(out)))
+				} else {
+					fmt.Printf("  Disk    : %s (%s, %s)\n", diskDest, d.Size, d.Format)
+				}
+			}
+		}
+	}
+
+	// Provision per-machine UEFI NVRAM variables file if missing
+	if cfg.Firmware.Type == "uefi" && cfg.Firmware.Vars != "" && cfg.Firmware.Vars != "none" && env.ShareDir != "" {
+		varsDest := cfg.Firmware.Vars
+		if !filepath.IsAbs(varsDest) {
+			varsDest = filepath.Join(targetDir, varsDest)
+		}
+		if _, err := os.Stat(varsDest); os.IsNotExist(err) {
+			candidates := []string{
+				filepath.Join(env.ShareDir, filepath.Base(varsDest)),
+				filepath.Join(env.ShareDir, "edk2-i386-vars.fd"),
+				filepath.Join(env.ShareDir, "edk2-x86_64-vars.fd"),
+				filepath.Join(env.ShareDir, "OVMF_VARS.fd"),
+			}
+			for _, src := range candidates {
+				if data, err := os.ReadFile(src); err == nil {
+					if writeErr := os.WriteFile(varsDest, data, 0644); writeErr == nil {
+						fmt.Printf("  NVRAM   : %s (from %s)\n", varsDest, filepath.Base(src))
+					}
+					break
+				}
+			}
+		}
+	}
 }
 
 func handleList() {

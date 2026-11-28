@@ -31,7 +31,13 @@ func Launch(opts LaunchOptions) error {
 
 	var logWriter io.WriteCloser
 	if opts.LogFile != "" {
-		logPath := filepath.Join(opts.WorkDir, opts.LogFile)
+		logPath := opts.LogFile
+		if !filepath.IsAbs(logPath) {
+			logPath = filepath.Join(opts.WorkDir, logPath)
+		}
+		if err := os.MkdirAll(filepath.Dir(logPath), 0755); err != nil {
+			return fmt.Errorf("failed to create log directory: %w", err)
+		}
 		f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
 		if err != nil {
 			return fmt.Errorf("failed to open log file %s: %w", opts.LogFile, err)
