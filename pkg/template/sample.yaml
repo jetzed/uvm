@@ -59,6 +59,11 @@ peripherals:
   keyboard: "virtio"      # "virtio" (low-latency) | "usb" | "ps2"
   rng: true               # Hardware random number generator (virtio-rng-pci)
 
+# QEMU Monitor Protocol (Stateless lifecycle control for stop/status)
+qmp:
+  host: "127.0.0.1"
+  port: 44000             # Auto-assigned from 44000-44799 on init/create
+
 # Logging Policies (Optional: disabled by default, zero files written unless enabled)
 logging:
   enabled: false          # Set true to enable persistent disk logging

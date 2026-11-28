@@ -61,5 +61,9 @@ func ValidateVMConfig(cfg *VMConfig) error {
 		}
 	}
 
+	if cfg.QMP.Port < 0 || cfg.QMP.Port > 65535 {
+		return fmt.Errorf("invalid QMP port %d (must be 0 or 1-65535)", cfg.QMP.Port)
+	}
+
 	return nil
 }

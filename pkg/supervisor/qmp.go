@@ -5,18 +5,40 @@ import (
 	"encoding/json"
 	"fmt"
 	"net"
+	"strings"
 	"time"
 )
 
 // QMPClient manages JSON-RPC communication with QEMU Monitor Protocol.
 type QMPClient struct {
+	network string
 	address string
 	timeout time.Duration
 }
 
-// NewQMPClient creates a client targeting a TCP loopback port or socket path.
+// NewQMPClient creates a client targeting a TCP host:port or unix socket path.
 func NewQMPClient(address string) *QMPClient {
+	network := "tcp"
+	if strings.HasPrefix(address, "unix:") {
+		network = "unix"
+		address = strings.TrimPrefix(address, "unix:")
+	} else if !strings.Contains(address, ":") || strings.ContainsAny(address, `/\`) {
+		network = "unix"
+	}
 	return &QMPClient{
+		network: network,
+		address: address,
+		timeout: 3 * time.Second,
+	}
+}
+
+// NewQMPClientWithNetwork creates a client with an explicit network transport ("tcp" or "unix").
+func NewQMPClientWithNetwork(network, address string) *QMPClient {
+	if network == "" {
+		network = "tcp"
+	}
+	return &QMPClient{
+		network: network,
 		address: address,
 		timeout: 3 * time.Second,
 	}
@@ -55,7 +77,7 @@ type qmpResponse struct {
 
 // ConnectAndHandshake establishes socket connection and enters command mode.
 func (c *QMPClient) connect() (net.Conn, *bufio.Reader, error) {
-	conn, err := net.DialTimeout("tcp", c.address, c.timeout)
+	conn, err := net.DialTimeout(c.network, c.address, c.timeout)
 	if err != nil {
 		return nil, nil, fmt.Errorf("machine is offline or QMP socket unavailable: %w", err)
 	}

@@ -13,8 +13,16 @@ type VMConfig struct {
 	Firmware     FirmwareConfig    `yaml:"firmware"`
 	Network      NetworkConfig     `yaml:"network"`
 	Peripherals  PeripheralsConfig `yaml:"peripherals"`
+	QMP          QMPConfig         `yaml:"qmp"`
 	Logging      LoggingConfig     `yaml:"logging"`
 	ExtraArgs    []string          `yaml:"extra_args"`
+}
+
+// QMPConfig defines QEMU Monitor Protocol endpoint settings for stateless supervision.
+type QMPConfig struct {
+	Host   string `yaml:"host"`   // TCP host (default: "127.0.0.1")
+	Port   int    `yaml:"port"`   // TCP port (0 = dynamically selected at launch)
+	Socket string `yaml:"socket"` // Optional UNIX socket path (overrides host/port)
 }
 
 // RuntimeConfig specifies the emulator flavor, version, or binary path.

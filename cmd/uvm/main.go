@@ -3,6 +3,7 @@ package main
 import (
 	"flag"
 	"fmt"
+	"net"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -173,10 +174,22 @@ func handleStart(args []string) {
 		os.Exit(1)
 	}
 
-	qmpPort, _ := runtime.FindFreePort()
-	qmpStr := strconv.Itoa(qmpPort)
+	_, qmpAddr, qmpArg, qmpErr := runtime.ResolveQMPEndpoint(cfg)
+	if qmpErr != nil {
+		used := runtime.CollectUsedQMPPorts(config.GetStandardPaths().Machines)
+		qmpPort, allocErr := runtime.AllocateFreePortInRange(cfg.QMP.Host, runtime.DefaultQMPPortStart, runtime.DefaultQMPPortEnd, used)
+		if allocErr != nil {
+			qmpPort, _ = runtime.FindFreePort()
+		}
+		host := cfg.QMP.Host
+		if host == "" {
+			host = runtime.DefaultQMPHost
+		}
+		qmpAddr = net.JoinHostPort(host, strconv.Itoa(qmpPort))
+		qmpArg = "tcp:" + qmpAddr
+	}
 
-	qemuArgs, err := compiler.Compile(cfg, env.ShareDir, qmpStr)
+	qemuArgs, err := compiler.Compile(cfg, env.ShareDir, qmpArg)
 	if err != nil {
 		fmt.Printf("[ERROR] Compilation failed: %v\n", err)
 		os.Exit(1)
@@ -194,7 +207,7 @@ func handleStart(args []string) {
 	}
 
 	if !*gui {
-		supervisor.PrintHardwareBanner(cfg, targetExe, qmpStr)
+		supervisor.PrintHardwareBanner(cfg, targetExe, qmpAddr)
 		fmt.Printf("Starting %s VM with %s...\n", cfg.Name, filepath.Base(targetExe))
 	}
 
@@ -227,19 +240,30 @@ func handleStop(args []string) {
 		os.Exit(1)
 	}
 	target := args[0]
-	_, _, err := resolveVMDir(target)
+	_, cfgFile, err := resolveVMDir(target)
 	if err != nil {
 		fmt.Printf("[ERROR] %v\n", err)
 		os.Exit(1)
 	}
 
-	// Connect to default QMP port or socket
-	fmt.Printf("Sending ACPI powerdown signal to '%s' via QMP...\n", target)
-	client := supervisor.NewQMPClient("127.0.0.1:4444")
+	cfg, err := config.LoadVMConfig(cfgFile)
+	if err != nil {
+		fmt.Printf("[ERROR] %v\n", err)
+		os.Exit(1)
+	}
+
+	qmpNet, qmpAddr, _, err := runtime.ResolveQMPEndpoint(cfg)
+	if err != nil {
+		fmt.Printf("[ERROR] %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Printf("Sending ACPI powerdown signal to '%s' via QMP (%s)...\n", cfg.Name, qmpAddr)
+	client := supervisor.NewQMPClientWithNetwork(qmpNet, qmpAddr)
 	if err := client.Powerdown(); err != nil {
 		fmt.Printf("[INFO] %v\n", err)
 	} else {
-		fmt.Printf("ACPI shutdown initiated cleanly for '%s'.\n", target)
+		fmt.Printf("ACPI shutdown initiated cleanly for '%s'.\n", cfg.Name)
 	}
 }
 
@@ -248,20 +272,32 @@ func handleStatus(args []string) {
 	if len(args) > 0 {
 		target = args[0]
 	}
-	vmDir, _, err := resolveVMDir(target)
+	vmDir, cfgFile, err := resolveVMDir(target)
 	if err != nil {
 		fmt.Printf("[ERROR] %v\n", err)
 		os.Exit(1)
 	}
 
-	fmt.Printf("Checking status for VM in: %s\n", vmDir)
-	client := supervisor.NewQMPClient("127.0.0.1:4444")
-	st, err := client.QueryStatus()
+	cfg, err := config.LoadVMConfig(cfgFile)
 	if err != nil {
-		fmt.Printf("Status: OFFLINE (%v)\n", err)
+		fmt.Printf("[ERROR] %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Printf("Checking status for '%s' in: %s\n", cfg.Name, vmDir)
+	qmpNet, qmpAddr, _, err := runtime.ResolveQMPEndpoint(cfg)
+	if err != nil {
+		fmt.Printf("Status: UNKNOWN (%v)\n", err)
 		return
 	}
-	fmt.Printf("Status: ONLINE | State: %s | Running: %v\n", st.Status, st.Running)
+
+	client := supervisor.NewQMPClientWithNetwork(qmpNet, qmpAddr)
+	st, err := client.QueryStatus()
+	if err != nil {
+		fmt.Printf("Status: OFFLINE [QMP: %s] (%v)\n", qmpAddr, err)
+		return
+	}
+	fmt.Printf("Status: ONLINE [QMP: %s] | State: %s | Running: %v\n", qmpAddr, st.Status, st.Running)
 }
 
 func handleLogs(args []string) {

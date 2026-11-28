@@ -2,12 +2,24 @@ package runtime
 
 import (
 	"fmt"
+	"math/rand"
 	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
+	"strconv"
+	"time"
 	"uvm/pkg/config"
+)
+
+const (
+	// DefaultQMPHost is the standard loopback interface for local QMP control.
+	DefaultQMPHost = "127.0.0.1"
+	// DefaultQMPPortStart and DefaultQMPPortEnd define the IANA unassigned range (44000-44799)
+	// below Windows/Hyper-V dynamic ephemeral ranges to avoid reservation collisions.
+	DefaultQMPPortStart = 44000
+	DefaultQMPPortEnd   = 44799
 )
 
 // Environment encapsulates resolved executable paths and shared directories.
@@ -116,4 +128,73 @@ func FindFreePort() (int, error) {
 	}
 	defer listener.Close()
 	return listener.Addr().(*net.TCPAddr).Port, nil
+}
+
+// AllocateFreePortInRange selects a randomized unoccupied TCP port within [minPort, maxPort],
+// skipping any port listed in exclude and verifying OS socket availability.
+func AllocateFreePortInRange(host string, minPort, maxPort int, exclude map[int]bool) (int, error) {
+	if host == "" {
+		host = DefaultQMPHost
+	}
+	if minPort <= 0 || maxPort > 65535 || minPort > maxPort {
+		return 0, fmt.Errorf("invalid port range %d-%d", minPort, maxPort)
+	}
+
+	span := maxPort - minPort + 1
+	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
+	startOffset := rng.Intn(span)
+
+	for i := 0; i < span; i++ {
+		port := minPort + ((startOffset + i) % span)
+		if exclude != nil && exclude[port] {
+			continue
+		}
+		addr := net.JoinHostPort(host, strconv.Itoa(port))
+		ln, err := net.Listen("tcp", addr)
+		if err != nil {
+			continue
+		}
+		_ = ln.Close()
+		return port, nil
+	}
+
+	return 0, fmt.Errorf("no available TCP port found in range %d-%d", minPort, maxPort)
+}
+
+// CollectUsedQMPPorts scans existing machine configs to prevent duplicate port allocation.
+func CollectUsedQMPPorts(machinesDir string) map[int]bool {
+	used := make(map[int]bool)
+	entries, err := os.ReadDir(machinesDir)
+	if err != nil {
+		return used
+	}
+	for _, entry := range entries {
+		if !entry.IsDir() {
+			continue
+		}
+		cfgPath, err := config.FindVMConfig(filepath.Join(machinesDir, entry.Name()))
+		if err != nil {
+			continue
+		}
+		if cfg, err := config.LoadVMConfig(cfgPath); err == nil && cfg.QMP.Port > 0 {
+			used[cfg.QMP.Port] = true
+		}
+	}
+	return used
+}
+
+// ResolveQMPEndpoint derives the dial network, dial address, and QEMU -qmp transport specifier.
+func ResolveQMPEndpoint(cfg *config.VMConfig) (network string, addr string, qemuTransport string, err error) {
+	if cfg.QMP.Socket != "" {
+		return "unix", cfg.QMP.Socket, "unix:" + cfg.QMP.Socket, nil
+	}
+	if cfg.QMP.Port > 0 {
+		host := cfg.QMP.Host
+		if host == "" {
+			host = DefaultQMPHost
+		}
+		hp := net.JoinHostPort(host, strconv.Itoa(cfg.QMP.Port))
+		return "tcp", hp, "tcp:" + hp, nil
+	}
+	return "", "", "", fmt.Errorf("no QMP endpoint configured in vm.yaml (set qmp.port or qmp.socket)")
 }

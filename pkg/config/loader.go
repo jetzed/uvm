@@ -101,6 +101,9 @@ func ApplyDefaults(cfg *VMConfig) {
 	if cfg.Peripherals.Keyboard == "" {
 		cfg.Peripherals.Keyboard = "virtio"
 	}
+	if cfg.QMP.Socket == "" && cfg.QMP.Host == "" {
+		cfg.QMP.Host = "127.0.0.1"
+	}
 
 	// Logging defaults: purely opt-in (default is false, zero logs written to disk)
 	if cfg.Logging.Enabled {

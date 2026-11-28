@@ -36,7 +36,7 @@ func PrintHardwareBanner(cfg *config.VMConfig, execPath string, qmpPort string) 
 	}
 
 	if qmpPort != "" {
-		fmt.Printf("  %-16s: 127.0.0.1:%s (ACPI Powerdown & Status Enabled)\n", "QMP Controller", qmpPort)
+		fmt.Printf("  %-16s: %s (ACPI Powerdown & Status Enabled)\n", "QMP Controller", qmpPort)
 	}
 
 	fmt.Printf("  %-16s: %s\n", "Emulator Binary", execPath)
