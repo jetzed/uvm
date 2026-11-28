@@ -19,7 +19,6 @@ type LaunchOptions struct {
 	WorkDir    string
 	LogFile    string // Empty if logging is disabled by config
 	GuiMode    bool
-	DebugMode  bool
 }
 
 // Launch executes the emulator process synchronously (CLI) or detached (GUI).

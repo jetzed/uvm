@@ -75,7 +75,7 @@ COMMANDS:
   start [name]        Boot a virtual machine (target directory or machine name)
   stop <name>         Gracefully shutdown a running VM via QMP ACPI signal
   status [name]       Inspect live runtime status over QMP
-  logs <name>         Display guest serial console output
+  logs <name>         Display hypervisor or guest serial logs (--serial)
   init, create <name> Initialize a new VM directory with template vm.yaml
   list                List registered machines in standard storage
   doctor              Validate host hypervisor and runtime availability
@@ -84,7 +84,6 @@ COMMANDS:
 
 FLAGS (for 'start'):
   -g, --gui           Launch detached windowless GUI mode (w.exe)
-  -d, --debug         Enable verbose hardware logging
       --dry-run       Compile and print QEMU command arguments without launching
   -c, --config        Explicit path to vm.yaml
 `, version.Version)
@@ -154,8 +153,6 @@ func handleStart(args []string) {
 	fs := flag.NewFlagSet("start", flag.ExitOnError)
 	gui := fs.Bool("gui", false, "Launch in windowless GUI mode")
 	fs.BoolVar(gui, "g", false, "Launch in windowless GUI mode (shorthand)")
-	debug := fs.Bool("debug", false, "Enable verbose hardware logging")
-	fs.BoolVar(debug, "d", false, "Enable verbose hardware logging (shorthand)")
 	dryRun := fs.Bool("dry-run", false, "Print command without executing")
 	configPath := fs.String("config", "", "Custom path to vm.yaml")
 	fs.StringVar(configPath, "c", "", "Custom path to vm.yaml (shorthand)")
@@ -232,8 +229,6 @@ func handleStart(args []string) {
 	var logTarget string
 	if cfg.Logging.Enabled && cfg.Logging.QemuLog != "" && cfg.Logging.QemuLog != "none" {
 		logTarget = cfg.Logging.QemuLog
-	} else if *debug {
-		logTarget = "qemu.log"
 	}
 
 	launchOpts := supervisor.LaunchOptions{
@@ -243,7 +238,6 @@ func handleStart(args []string) {
 		WorkDir:    vmDir,
 		LogFile:    logTarget,
 		GuiMode:    *gui,
-		DebugMode:  *debug,
 	}
 
 	if err := supervisor.Launch(launchOpts); err != nil {

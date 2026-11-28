@@ -132,7 +132,6 @@ type PeripheralsConfig struct {
 	SharedFolder SharedFolderConfig `yaml:"shared_folder"`
 	Webcam       WebcamConfig       `yaml:"webcam"`
 	RNG          bool               `yaml:"rng"`
-	SerialLog    string             `yaml:"serial_log"` // Guest serial console log file: "serial0.log" (or "none")
 }
 
 // SharedFolderConfig defines VirtIO-9p host directory sharing.
@@ -155,24 +154,9 @@ type LoggingConfig struct {
 	SerialLog string `yaml:"serial_log"` // File for guest serial console (default: "serial0.log" when enabled)
 }
 
-// GlobalConfig specifies system-wide user preferences stored in config.yaml.
-type GlobalConfig struct {
-	Version        string           `yaml:"version"`
-	DefaultRuntime string           `yaml:"default_runtime"`
-	LogLevel       string           `yaml:"log_level"`
-	Paths          PathsConfig      `yaml:"paths"`
-	Registries     RegistriesConfig `yaml:"registries"`
-}
-
-// PathsConfig holds standard directory overrides.
+// PathsConfig holds standard OS directory locations for machines, runtimes, and cache.
 type PathsConfig struct {
 	Machines string `yaml:"machines"`
 	Runtimes string `yaml:"runtimes"`
 	Cache    string `yaml:"cache"`
-}
-
-// RegistriesConfig defines remote endpoints for templates and runtimes.
-type RegistriesConfig struct {
-	Templates string `yaml:"templates"`
-	Runtimes  string `yaml:"runtimes"`
 }

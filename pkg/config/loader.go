@@ -146,11 +146,6 @@ func ApplyDefaults(cfg *VMConfig) {
 			cfg.Logging.SerialLog = "serial0.log"
 		}
 	}
-	// Backward compatibility with peripherals.serial_log
-	if cfg.Peripherals.SerialLog != "" && cfg.Logging.SerialLog == "" {
-		cfg.Logging.SerialLog = cfg.Peripherals.SerialLog
-		cfg.Logging.Enabled = true
-	}
 
 	for i := range cfg.Storage.Disks {
 		if cfg.Storage.Disks[i].Format == "" {
