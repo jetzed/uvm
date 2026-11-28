@@ -14,7 +14,7 @@ jobs:
     strategy:
       matrix:
         os: [ubuntu-latest, windows-latest]
-        go: ["1.22", "1.23", "1.24"]
+        go: ["1.23", "1.24"]
 
     steps:
       - name: Checkout Code
@@ -28,8 +28,22 @@ jobs:
       - name: Verify Module Dependencies
         run: go mod verify
 
-      - name: Run Unit Tests
+      - name: Run Vet
+        run: go vet ./...
+
+      - name: Run Unit Tests (POSIX with race detector)
+        if: runner.os != 'Windows'
         run: go test -v -race ./...
 
+      - name: Run Unit Tests (Windows)
+        if: runner.os == 'Windows'
+        run: go test -v -cover ./...
+
       - name: Build Binary
-        run: go build -v -ldflags "-X uvm/pkg/version.GitCommit=${{ github.sha }} -X uvm/pkg/version.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)" ./cmd/uvm
+        shell: bash
+        run: |
+          LDFLAGS="-X uvm/pkg/version.GitCommit=${GITHUB_SHA} -X uvm/pkg/version.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
+            LDFLAGS="-X uvm/pkg/version.Version=${GITHUB_REF_NAME#v} ${LDFLAGS}"
+          fi
+          go build -v -ldflags "${LDFLAGS}" ./cmd/uvm

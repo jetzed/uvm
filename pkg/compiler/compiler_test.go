@@ -186,3 +186,73 @@ func TestCompileDefaultNoLogging(t *testing.T) {
 		t.Errorf("expected no -serial flag when logging is disabled, but got:\n%s", cmdStr)
 	}
 }
+
+func TestCompileSMPTopologyAndConfigControls(t *testing.T) {
+	cfg := &config.VMConfig{
+		Name:        "multi-sock",
+		ProcessName: "uvm-custom",
+		OS:          "linux",
+		Machine: config.MachineConfig{
+			Chipset:      "pc",
+			BootMenu:     boolPtr(false),
+			NoReboot:     boolPtr(false),
+			DisableSleep: boolPtr(false),
+			RTCBase:      "localtime",
+		},
+		Hardware: config.HardwareConfig{
+			CPU:    config.CPUConfig{Sockets: 2, Cores: 4, Threads: 2, Model: "host"},
+			Memory: config.MemoryConfig{Size: "16G"},
+		},
+		Acceleration: config.AccelConfig{Mode: "raw-native", Backend: "kvm"},
+		Graphics:     config.GraphicsConfig{Mode: "virgl-3d", Display: "gtk", GL: boolPtr(false)},
+		QMP:          config.QMPConfig{Host: "127.0.0.1", Port: 44123},
+	}
+
+	args, err := Compile(cfg, "", "")
+	if err != nil {
+		t.Fatalf("Compile failed: %v", err)
+	}
+	cmdStr := strings.Join(args, " ")
+
+	for _, want := range []string{
+		"-name multi-sock,process=uvm-custom",
+		"-machine pc",
+		"-smp 16,sockets=2,cores=4,threads=2",
+		"-rtc base=localtime",
+		"-accel kvm -cpu host",
+		"-display gtk",
+		"-qmp tcp:127.0.0.1:44123,server,nowait",
+	} {
+		if !strings.Contains(cmdStr, want) {
+			t.Errorf("expected [%s] in compiled command:\n%s", want, cmdStr)
+		}
+	}
+	for _, unwanted := range []string{"-boot menu=on", "-no-reboot", "disable_s3", "gl=on"} {
+		if strings.Contains(cmdStr, unwanted) {
+			t.Errorf("did not expect [%s] when disabled by config:\n%s", unwanted, cmdStr)
+		}
+	}
+}
+
+func TestCompileAccelAutoByHostOS(t *testing.T) {
+	cfg := &config.VMConfig{
+		Name:         "auto-box",
+		Hardware:     config.HardwareConfig{CPU: config.CPUConfig{Cores: 2, Model: "host"}, Memory: config.MemoryConfig{Size: "4G"}},
+		Acceleration: config.AccelConfig{Mode: "raw-native", Backend: "auto"},
+	}
+
+	cases := map[string]string{
+		"windows": "whpx",
+		"linux":   "kvm",
+		"darwin":  "hvf",
+	}
+	for hostOS, wantBackend := range cases {
+		args, err := compileAccelForOS(cfg, hostOS)
+		if err != nil {
+			t.Fatalf("compileAccelForOS(%s) failed: %v", hostOS, err)
+		}
+		if len(args) < 2 || args[1] != wantBackend {
+			t.Errorf("for OS %s expected backend %s, got %v", hostOS, wantBackend, args)
+		}
+	}
+}

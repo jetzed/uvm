@@ -14,6 +14,7 @@ type QMPClient struct {
 	network string
 	address string
 	timeout time.Duration
+	dial    func(network, address string, timeout time.Duration) (net.Conn, error)
 }
 
 // NewQMPClient creates a client targeting a TCP host:port or unix socket path.
@@ -29,6 +30,7 @@ func NewQMPClient(address string) *QMPClient {
 		network: network,
 		address: address,
 		timeout: 3 * time.Second,
+		dial:    net.DialTimeout,
 	}
 }
 
@@ -41,6 +43,7 @@ func NewQMPClientWithNetwork(network, address string) *QMPClient {
 		network: network,
 		address: address,
 		timeout: 3 * time.Second,
+		dial:    net.DialTimeout,
 	}
 }
 
@@ -77,7 +80,11 @@ type qmpResponse struct {
 
 // ConnectAndHandshake establishes socket connection and enters command mode.
 func (c *QMPClient) connect() (net.Conn, *bufio.Reader, error) {
-	conn, err := net.DialTimeout(c.network, c.address, c.timeout)
+	dialFn := c.dial
+	if dialFn == nil {
+		dialFn = net.DialTimeout
+	}
+	conn, err := dialFn(c.network, c.address, c.timeout)
 	if err != nil {
 		return nil, nil, fmt.Errorf("machine is offline or QMP socket unavailable: %w", err)
 	}
