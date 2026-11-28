@@ -1,0 +1,17 @@
+# Auto detect text files and perform LF normalization
+* text=auto eol=lf
+
+# Windows-specific scripts require CRLF
+*.bat text eol=crlf
+*.cmd text eol=crlf
+*.ps1 text eol=crlf
+
+# Binary files
+*.raw binary
+*.qcow2 binary
+*.vmdk binary
+*.vhdx binary
+*.iso binary
+*.fd binary
+*.exe binary
+*.dll binary

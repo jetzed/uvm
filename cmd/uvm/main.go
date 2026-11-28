@@ -13,9 +13,8 @@ import (
 	"uvm/pkg/runtime"
 	"uvm/pkg/supervisor"
 	"uvm/pkg/template"
+	"uvm/pkg/version"
 )
-
-const version = "0.1.0"
 
 func main() {
 	if len(os.Args) < 2 {
@@ -27,7 +26,8 @@ func main() {
 
 	switch cmd {
 	case "version", "--version", "-v":
-		fmt.Printf("UVM (Unified Virtual Machine Manager) version %s\n", version)
+		fmt.Println(version.FullString())
+		return
 
 	case "help", "--help", "-h":
 		printHelp()
@@ -84,7 +84,7 @@ FLAGS (for 'start'):
   -d, --debug         Enable verbose hardware logging
       --dry-run       Compile and print QEMU command arguments without launching
   -c, --config        Explicit path to vm.yaml
-`, version)
+`, version.Version)
 }
 
 func resolveVMDir(target string) (string, string, error) {
@@ -198,10 +198,19 @@ func handleStart(args []string) {
 		fmt.Printf("Starting %s VM with %s...\n", cfg.Name, filepath.Base(targetExe))
 	}
 
+	var logTarget string
+	if cfg.Logging.Enabled && cfg.Logging.QemuLog != "" && cfg.Logging.QemuLog != "none" {
+		logTarget = cfg.Logging.QemuLog
+	} else if *debug {
+		logTarget = "qemu.log"
+	}
+
 	launchOpts := supervisor.LaunchOptions{
+		VMName:     cfg.Name,
 		Executable: targetExe,
 		Args:       qemuArgs,
 		WorkDir:    vmDir,
+		LogFile:    logTarget,
 		GuiMode:    *gui,
 		DebugMode:  *debug,
 	}
@@ -256,23 +265,69 @@ func handleStatus(args []string) {
 }
 
 func handleLogs(args []string) {
-	if len(args) < 1 {
-		fmt.Println("Usage: uvm logs <machine-name>")
+	var showSerial bool
+	var target string
+
+	for _, a := range args {
+		if a == "--serial" || a == "-s" {
+			showSerial = true
+		} else if !strings.HasPrefix(a, "-") && target == "" {
+			target = a
+		}
+	}
+
+	if target == "" {
+		fmt.Println("Usage: uvm logs <machine-name> [--serial | -s]")
+		fmt.Println("  Displays the QEMU hypervisor log (qemu.log) by default.")
+		fmt.Println("  Use --serial (-s) to view the guest OS serial console stream (serial0.log).")
 		os.Exit(1)
 	}
-	vmDir, _, err := resolveVMDir(args[0])
+
+	vmDir, _, err := resolveVMDir(target)
 	if err != nil {
 		fmt.Printf("[ERROR] %v\n", err)
 		os.Exit(1)
 	}
 
-	logFile := filepath.Join(vmDir, "serial.log")
-	data, err := os.ReadFile(logFile)
-	if err != nil {
-		fmt.Printf("No serial log found at %s\n", logFile)
+	if showSerial {
+		serialFile := filepath.Join(vmDir, "serial0.log")
+		data, err := os.ReadFile(serialFile)
+		if err != nil {
+			// Fallback check for legacy serial.log
+			legacyFile := filepath.Join(vmDir, "serial.log")
+			data, err = os.ReadFile(legacyFile)
+			if err != nil {
+				fmt.Printf("No guest serial console log found at %s\n", serialFile)
+				fmt.Println("[Note] Serial logging is opt-in. To enable it, set in your vm.yaml:")
+				fmt.Println("  logging:")
+				fmt.Println("    enabled: true")
+				return
+			}
+			serialFile = legacyFile
+		}
+		fmt.Printf("=== Guest Serial Console Log (%s) ===\n\n", filepath.Base(serialFile))
+		fmt.Println(string(data))
 		return
 	}
+
+	logFile := filepath.Join(vmDir, "qemu.log")
+	data, err := os.ReadFile(logFile)
+	if err != nil {
+		// Fallback check for legacy vm.log
+		legacyFile := filepath.Join(vmDir, "vm.log")
+		data, err = os.ReadFile(legacyFile)
+		if err != nil {
+			fmt.Printf("No hypervisor log found at %s\n", logFile)
+			fmt.Println("[Note] Hypervisor logging is opt-in. To enable persistent logs, set in your vm.yaml:")
+			fmt.Println("  logging:")
+			fmt.Println("    enabled: true")
+			return
+		}
+		logFile = legacyFile
+	}
+	fmt.Printf("=== QEMU Hypervisor Log (%s) ===\n\n", filepath.Base(logFile))
 	fmt.Println(string(data))
+	fmt.Printf("[Tip] To view guest kernel serial console logs, run: uvm logs %s --serial\n", target)
 }
 
 func handleInit(args []string) {

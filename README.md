@@ -68,8 +68,11 @@ uvm status my-arch
 # Graceful ACPI shutdown via QMP
 uvm stop my-arch
 
-# View console logs
+# View hypervisor logs (qemu.log)
 uvm logs my-arch
+
+# View guest serial console stream (serial0.log)
+uvm logs my-arch --serial
 ```
 
 ---
@@ -82,6 +85,7 @@ uvm logs my-arch
 - [CLI Specification & Configuration Schema](docs/specification.md)
 - [Templates & Remote Catalog](docs/templates.md)
 - [Go Implementation Blueprint](docs/implementation-plan.md)
+- [Changelog & Release Notes](CHANGELOG.md)
 
 ---
 

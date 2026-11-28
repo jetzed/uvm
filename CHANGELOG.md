@@ -1,0 +1,55 @@
+# Changelog
+
+All notable changes to this project will be documented in this file.
+
+The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
+and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
+
+## [0.5.0] - 2026-11-29
+
+- **Added:**
+  - Dual logging architecture: optional QEMU hypervisor process log (`qemu.log`) and guest serial console stream (`serial0.log`).
+  - Opt-in declarative logging configuration (`logging:` section in `vm.yaml`).
+  - RFC 1123 machine name validation (1-63 alphanumeric characters, hyphens, and underscores).
+  - Host process and window title identity via `-name <name>,process=uvm-<name>`.
+  - Internal version reflection package (`pkg/version`) with build-time ldflags injection.
+  - Documented machine configuration template (`sample.yaml`) with practical defaults.
+  - CLI `uvm create` command alias alongside `uvm init`.
+- **Changed:**
+  - Enhanced CLI `uvm logs <machine>` with `--serial` (`-s`) flag to inspect guest kernel serial console.
+  - Reverted artificial instance lock files in strict adherence to ADR-0002 (kernel-level QEMU block layer image locking).
+
+## [0.4.0] - 2026-11-28
+
+- **Added:**
+  - Unified Command Line Interface (`uvm start`, `uvm stop`, `uvm status`, `uvm logs`, `uvm init`, `uvm list`).
+  - Pre-flight hardware virtualization diagnostic engine (`uvm doctor`) verifying WHPX and KVM hypervisor capabilities.
+  - Cross-platform GitHub Actions continuous integration workflow testing on Ubuntu and Windows with Go 1.22, 1.23, and 1.24.
+  - Minimal virtual machine template generator (`uvm init <name>`).
+
+## [0.3.0] - 2026-11-15
+
+- **Added:**
+  - Stateless QMP (QEMU Machine Protocol) client for ACPI powerdown and status telemetry over TCP/Unix sockets.
+  - Portable emulator runtime resolver supporting isolated user-space runtimes in `%LOCALAPPDATA%\uvm\runtimes` and system PATH.
+  - Dual execution supervisor supporting interactive synchronous console execution (CLI) and detached windowless execution (`w.exe` GUI).
+
+## [0.2.0] - 2026-11-04
+
+- **Added:**
+  - Modular QEMU flag compiler compiling declarative configurations into verified emulator arguments.
+  - CPU topology compiler (cores, sockets, threads, host CPU passthrough).
+  - Memory allocator with dynamic VirtIO ballooning and free page reporting.
+  - Hypervisor accelerator profiles (`raw-native`, `hyperv-safe`, `hyperv-perf`, `tcg`).
+  - Venus 3D Vulkan/OpenGL acceleration and VirtIO GPU display pipeline.
+  - VirtIO-Sound audio backend and VirtIO-Net user-mode port forwarding engine.
+  - Parity test suite verifying compiled argument equivalence.
+  - Declarative VM schema definition (`pkg/config/types.go`) and parser (`pkg/config/loader.go`).
+
+## [0.1.0] - 2026-10-12
+
+- **Added:**
+  - Architecture Decision Records (ADRs 0001 through 0005) establishing decoupled templates, stateless QMP supervision, and native block layer locking.
+  - Core architecture specification (`docs/architecture.md`) and CLI contract (`docs/specification.md`).
+  - QEMU flag compiler hardware specification (`docs/qemu-flag-compiler-spec.md`).
+  - Repository initialization with Apache License 2.0 and standard `.gitignore`.
