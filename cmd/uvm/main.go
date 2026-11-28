@@ -44,7 +44,7 @@ func main() {
 	case "logs":
 		handleLogs(os.Args[2:])
 
-	case "init":
+	case "init", "create":
 		handleInit(os.Args[2:])
 
 	case "list":
@@ -73,7 +73,7 @@ COMMANDS:
   stop <name>         Gracefully shutdown a running VM via QMP ACPI signal
   status [name]       Inspect live runtime status over QMP
   logs <name>         Display guest serial console output
-  init <name>         Initialize a new VM directory with vm.yaml
+  init, create <name> Initialize a new VM directory with template vm.yaml
   list                List registered machines in standard storage
   doctor              Validate host hypervisor and runtime availability
   setup               Self-install UVM binary to user bin and register PATH
@@ -277,7 +277,7 @@ func handleLogs(args []string) {
 
 func handleInit(args []string) {
 	if len(args) < 1 {
-		fmt.Println("Usage: uvm init <machine-name>")
+		fmt.Println("Usage: uvm init <machine-name> (or 'uvm create <machine-name>')")
 		os.Exit(1)
 	}
 	name := args[0]
@@ -289,8 +289,8 @@ func handleInit(args []string) {
 		os.Exit(1)
 	}
 
-	sample := template.GetMinimalSample()
-	content := strings.ReplaceAll(string(sample), "minimal-vm", name)
+	sample := template.GetSample()
+	content := strings.ReplaceAll(string(sample), "sample-vm", name)
 
 	destPath := filepath.Join(targetDir, "vm.yaml")
 	if err := os.WriteFile(destPath, []byte(content), 0644); err != nil {
