@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"strconv"
 	"strings"
 	"uvm/pkg/compiler"
@@ -428,6 +429,21 @@ func handleDoctor() {
 	fmt.Println("------------------------------------------------------------------------------")
 }
 
+func resolveBinInstallDir(goos string) string {
+	home, _ := os.UserHomeDir()
+	if goos == "windows" {
+		localAppData := os.Getenv("LOCALAPPDATA")
+		if localAppData == "" {
+			localAppData = filepath.Join(home, "AppData", "Local")
+		}
+		return filepath.Join(localAppData, "uvm", "bin")
+	}
+	if xdgBin := os.Getenv("XDG_BIN_HOME"); xdgBin != "" {
+		return xdgBin
+	}
+	return filepath.Join(home, ".local", "bin")
+}
+
 func handleSetup() {
 	exePath, err := os.Executable()
 	if err != nil {
@@ -435,14 +451,26 @@ func handleSetup() {
 		os.Exit(1)
 	}
 
-	home, _ := os.UserHomeDir()
-	binDir := filepath.Join(home, "AppData", "Local", "uvm", "bin")
-	_ = os.MkdirAll(binDir, 0755)
+	binDir := resolveBinInstallDir(goruntime.GOOS)
+	if err := os.MkdirAll(binDir, 0755); err != nil {
+		fmt.Printf("[ERROR] Failed to create install directory %s: %v\n", binDir, err)
+		os.Exit(1)
+	}
 
 	dest := filepath.Join(binDir, filepath.Base(exePath))
+	if absSrc, _ := filepath.Abs(exePath); absSrc == dest {
+		fmt.Printf("UVM is already installed at: %s\n", dest)
+		return
+	}
+
 	data, err := os.ReadFile(exePath)
-	if err == nil {
-		_ = os.WriteFile(dest, data, 0755)
+	if err != nil {
+		fmt.Printf("[ERROR] Failed to read current executable: %v\n", err)
+		os.Exit(1)
+	}
+	if err := os.WriteFile(dest, data, 0755); err != nil {
+		fmt.Printf("[ERROR] Failed to install binary to %s: %v\n", dest, err)
+		os.Exit(1)
 	}
 
 	fmt.Printf("UVM binary installed to: %s\n", dest)

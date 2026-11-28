@@ -2,8 +2,10 @@ package doctor
 
 import (
 	"fmt"
+	"os"
 	"os/exec"
 	"runtime"
+	"strings"
 	"uvm/pkg/config"
 )
 
@@ -19,13 +21,19 @@ func RunDiagnostics() []CheckResult {
 	var results []CheckResult
 
 	// 1. Host Hypervisor
-	if runtime.GOOS == "windows" {
+	switch runtime.GOOS {
+	case "windows":
 		out, err := exec.Command("powershell", "-NoProfile", "-Command", "Get-WindowsOptionalFeature -Online -FeatureName HypervisorPlatform | Select-Object -ExpandProperty State").Output()
-		if err == nil && string(out) != "" {
+		state := strings.TrimSpace(string(out))
+		if err == nil && state != "" {
+			status := "OK"
+			if !strings.EqualFold(state, "Enabled") {
+				status = "WARN"
+			}
 			results = append(results, CheckResult{
 				Component: "Hypervisor (WHPX)",
-				Status:    "OK",
-				Details:   fmt.Sprintf("Windows Hypervisor Platform is %s", string(out)),
+				Status:    status,
+				Details:   fmt.Sprintf("Windows Hypervisor Platform is %s", state),
 			})
 		} else {
 			results = append(results, CheckResult{
@@ -34,8 +42,11 @@ func RunDiagnostics() []CheckResult {
 				Details:   "Could not query HypervisorPlatform feature state",
 			})
 		}
-	} else if runtime.GOOS == "linux" {
-		if err := exec.Command("test", "-w", "/dev/kvm").Run(); err == nil {
+
+	case "linux":
+		f, err := os.OpenFile("/dev/kvm", os.O_RDWR, 0)
+		if err == nil {
+			_ = f.Close()
 			results = append(results, CheckResult{
 				Component: "Hypervisor (KVM)",
 				Status:    "OK",
@@ -48,6 +59,29 @@ func RunDiagnostics() []CheckResult {
 				Details:   "/dev/kvm is not accessible (ensure KVM is enabled and user is in kvm group)",
 			})
 		}
+
+	case "darwin":
+		out, err := exec.Command("sysctl", "-n", "kern.hv_support").Output()
+		if err == nil && strings.TrimSpace(string(out)) == "1" {
+			results = append(results, CheckResult{
+				Component: "Hypervisor (HVF)",
+				Status:    "OK",
+				Details:   "Apple Hypervisor Framework (HVF) is supported",
+			})
+		} else {
+			results = append(results, CheckResult{
+				Component: "Hypervisor (HVF)",
+				Status:    "FAIL",
+				Details:   "Apple Hypervisor Framework (kern.hv_support=1) is unavailable",
+			})
+		}
+
+	default:
+		results = append(results, CheckResult{
+			Component: "Hypervisor",
+			Status:    "WARN",
+			Details:   fmt.Sprintf("Unsupported or unknown host OS (%s); only TCG software emulation may work", runtime.GOOS),
+		})
 	}
 
 	// 2. Standard Storage Paths
