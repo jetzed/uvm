@@ -11,8 +11,9 @@ func Compile(cfg *config.VMConfig, runtimeShareDir string, qmpSocket string) ([]
 	var args []string
 
 	// 1. Identity & Base Chipset
+	nameFlag := fmt.Sprintf("%s,process=uvm-%s", cfg.Name, cfg.Name)
 	args = append(args,
-		"-name", cfg.Name,
+		"-name", nameFlag,
 		"-machine", "q35",
 		"-smp", fmt.Sprintf("%d,sockets=%d,cores=%d,threads=%d",
 			cfg.Hardware.CPU.Cores, cfg.Hardware.CPU.Sockets, cfg.Hardware.CPU.Cores, cfg.Hardware.CPU.Threads),

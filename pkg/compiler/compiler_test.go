@@ -58,7 +58,10 @@ func TestCompileLinuxVenus3D(t *testing.T) {
 			Pointer:   "tablet-pinch",
 			Keyboard:  "virtio",
 			RNG:       true,
-			SerialLog: "serial.log",
+		},
+		Logging: config.LoggingConfig{
+			Enabled:   true,
+			SerialLog: "serial0.log",
 		},
 	}
 
@@ -71,7 +74,7 @@ func TestCompileLinuxVenus3D(t *testing.T) {
 
 	// Parity assertions
 	assertions := []string{
-		"-name arch-omarchy",
+		"-name arch-omarchy,process=uvm-arch-omarchy",
 		"-machine q35",
 		"-m 12G",
 		"-rtc base=utc",
@@ -85,7 +88,7 @@ func TestCompileLinuxVenus3D(t *testing.T) {
 		"-device virtio-tablet-pci -device virtio-pinch-pci",
 		"-device virtio-keyboard-pci",
 		"-device virtio-balloon-pci,free-page-reporting=on",
-		"-serial file:serial.log",
+		"-serial file:serial0.log",
 		"-qmp tcp:127.0.0.1:4444,server,nowait",
 	}
 
@@ -153,5 +156,29 @@ func TestCompileWindowsSafeHyperV(t *testing.T) {
 		if !strings.Contains(cmdStr, a) {
 			t.Errorf("expected command to contain [%s], but not found in:\n%s", a, cmdStr)
 		}
+	}
+}
+
+func TestCompileDefaultNoLogging(t *testing.T) {
+	cfg := &config.VMConfig{
+		Name: "headless-box",
+		OS:   "linux",
+		Hardware: config.HardwareConfig{
+			CPU:    config.CPUConfig{Cores: 2, Model: "qemu64"},
+			Memory: config.MemoryConfig{Size: "4G"},
+		},
+		Acceleration: config.AccelConfig{Mode: "tcg"},
+		Graphics:     config.GraphicsConfig{Mode: "headless", Display: "none"},
+		// Logging is left empty/disabled by default
+	}
+
+	args, err := Compile(cfg, "", "")
+	if err != nil {
+		t.Fatalf("Compile returned error: %v", err)
+	}
+
+	cmdStr := strings.Join(args, " ")
+	if strings.Contains(cmdStr, "-serial") {
+		t.Errorf("expected no -serial flag when logging is disabled, but got:\n%s", cmdStr)
 	}
 }

@@ -59,20 +59,25 @@ network:
 }
 
 func TestValidationErrors(t *testing.T) {
-	invalidYaml := `
-name: ""
-hardware:
-  cpu:
-    cores: 0
-`
-	tmpDir := t.TempDir()
-	confPath := filepath.Join(tmpDir, "vm.yaml")
-	if err := os.WriteFile(confPath, []byte(invalidYaml), 0644); err != nil {
-		t.Fatalf("failed to write test yaml: %v", err)
+	testCases := []struct {
+		name string
+		yaml string
+	}{
+		{"empty name", `name: ""`},
+		{"invalid chars in name", `name: "my vm with spaces"`},
+		{"path traversal in name", `name: "../bad"`},
+		{"invalid accel mode", "name: \"valid\"\nacceleration:\n  mode: \"non-existent\"\n"},
 	}
 
-	_, err := LoadVMConfig(confPath)
-	if err == nil {
-		t.Errorf("expected error for invalid config, got nil")
+	for _, tc := range testCases {
+		tmpDir := t.TempDir()
+		confPath := filepath.Join(tmpDir, "vm.yaml")
+		if err := os.WriteFile(confPath, []byte(tc.yaml), 0644); err != nil {
+			t.Fatalf("failed to write test yaml: %v", err)
+		}
+		_, err := LoadVMConfig(confPath)
+		if err == nil {
+			t.Errorf("expected validation error for case '%s', got nil", tc.name)
+		}
 	}
 }

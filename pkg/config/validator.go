@@ -2,13 +2,20 @@ package config
 
 import (
 	"fmt"
+	"regexp"
 	"strings"
 )
 
+var validNameRegex = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$`)
+
 // ValidateVMConfig validates essential configuration parameters.
 func ValidateVMConfig(cfg *VMConfig) error {
-	if strings.TrimSpace(cfg.Name) == "" {
+	name := strings.TrimSpace(cfg.Name)
+	if name == "" {
 		return fmt.Errorf("machine name cannot be empty")
+	}
+	if !validNameRegex.MatchString(name) {
+		return fmt.Errorf("invalid machine name '%s': must be 1-63 alphanumeric characters, hyphens, or underscores", cfg.Name)
 	}
 
 	if cfg.Hardware.CPU.Cores <= 0 {
