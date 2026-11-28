@@ -13,6 +13,7 @@ type VMConfig struct {
 	Firmware     FirmwareConfig    `yaml:"firmware"`
 	Network      NetworkConfig     `yaml:"network"`
 	Peripherals  PeripheralsConfig `yaml:"peripherals"`
+	Logging      LoggingConfig     `yaml:"logging"`
 	ExtraArgs    []string          `yaml:"extra_args"`
 }
 
@@ -103,7 +104,7 @@ type PeripheralsConfig struct {
 	SharedFolder SharedFolderConfig `yaml:"shared_folder"`
 	Webcam       WebcamConfig       `yaml:"webcam"`
 	RNG          bool               `yaml:"rng"`
-	SerialLog    string             `yaml:"serial_log"`
+	SerialLog    string             `yaml:"serial_log"` // Guest serial console log file: "serial0.log" (or "none")
 }
 
 // SharedFolderConfig defines VirtIO-9p host directory sharing.
@@ -116,6 +117,13 @@ type SharedFolderConfig struct {
 type WebcamConfig struct {
 	Enabled bool   `yaml:"enabled"`
 	USBID   string `yaml:"usb_id"` // "vendor:product" e.g. "046d:0825"
+}
+
+// LoggingConfig defines hypervisor and guest console logging policies.
+type LoggingConfig struct {
+	Enabled   bool   `yaml:"enabled"`    // Opt-in flag: default false (zero logs written unless enabled)
+	QemuLog   string `yaml:"qemu_log"`   // File for hypervisor stdout/stderr (default: "qemu.log" when enabled)
+	SerialLog string `yaml:"serial_log"` // File for guest serial console (default: "serial0.log" when enabled)
 }
 
 // GlobalConfig specifies system-wide user preferences stored in config.yaml.

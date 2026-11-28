@@ -77,7 +77,12 @@ peripherals:
     enabled: false
     usb_id: ""          # "vendor:product" or empty for first USB camera
   rng: true             # virtio-rng-pci
-  serial_log: "serial.log" # Serial console file path
+
+# Logging Policies (Opt-in: default disabled, zero files written unless enabled)
+logging:
+  enabled: false        # Set true to enable persistent disk logging
+  qemu_log: "qemu.log"  # Hypervisor process log
+  serial_log: "serial0.log" # Guest serial console output
 
 # Absolute Extensibility (Pass raw QEMU flags directly)
 extra_args: []
@@ -118,7 +123,7 @@ COMMANDS:
   start [name]        Boot a virtual machine (defaults to current dir)
   stop <name>         Gracefully stop a running VM via QMP ACPI signal
   status [name]       Query live status via QMP socket (running, paused, memory)
-  logs <name>         View serial output or crash logs
+  logs <name> [--serial] View hypervisor log (qemu.log) or guest serial console (serial0.log)
   list                List all known machines and active states
   doctor              Verify host hypervisor capabilities (WHPX / KVM)
   runtime             Manage portable emulator runtimes

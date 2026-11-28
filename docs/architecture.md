@@ -7,7 +7,7 @@ UVM (**Unified Virtual Machine Manager**) is engineered around the core Unix phi
 ```text
 +-------------------------------------------------------------------------+
 |                              USER INTERFACE                             |
-|        CLI (`uvm start`, `uvm stop`, `uvm status`, `uvm logs`)          |
+|        CLI (`uvm start`, `uvm stop`, `uvm status`, `uvm logs [--serial]`) |
 +------------------------------------+------------------------------------+
                                      |
 +------------------------------------v------------------------------------+

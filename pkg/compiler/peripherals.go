@@ -59,9 +59,13 @@ func compilePeripherals(cfg *config.VMConfig) ([]string, error) {
 		args = append(args, "-device", "virtio-rng-pci")
 	}
 
-	// 6. Serial Console Output
-	if cfg.Peripherals.SerialLog != "" {
-		args = append(args, "-serial", fmt.Sprintf("file:%s", cfg.Peripherals.SerialLog))
+	// 6. Serial Console Output (Config-driven opt-in)
+	serialTarget := cfg.Logging.SerialLog
+	if serialTarget == "" && cfg.Peripherals.SerialLog != "" {
+		serialTarget = cfg.Peripherals.SerialLog
+	}
+	if serialTarget != "" && serialTarget != "none" {
+		args = append(args, "-serial", fmt.Sprintf("file:%s", serialTarget))
 	}
 
 	// 7. USB Webcam Host Passthrough

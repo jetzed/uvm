@@ -102,6 +102,21 @@ func ApplyDefaults(cfg *VMConfig) {
 		cfg.Peripherals.Keyboard = "virtio"
 	}
 
+	// Logging defaults: purely opt-in (default is false, zero logs written to disk)
+	if cfg.Logging.Enabled {
+		if cfg.Logging.QemuLog == "" {
+			cfg.Logging.QemuLog = "qemu.log"
+		}
+		if cfg.Logging.SerialLog == "" && cfg.OS != "windows" {
+			cfg.Logging.SerialLog = "serial0.log"
+		}
+	}
+	// Backward compatibility with peripherals.serial_log
+	if cfg.Peripherals.SerialLog != "" && cfg.Logging.SerialLog == "" {
+		cfg.Logging.SerialLog = cfg.Peripherals.SerialLog
+		cfg.Logging.Enabled = true
+	}
+
 	for i := range cfg.Storage.Disks {
 		if cfg.Storage.Disks[i].Format == "" {
 			cfg.Storage.Disks[i].Format = DetectDiskFormat(cfg.Storage.Disks[i].Path)

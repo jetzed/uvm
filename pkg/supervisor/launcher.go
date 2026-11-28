@@ -3,35 +3,63 @@ package supervisor
 import (
 	"bytes"
 	"fmt"
+	"io"
 	"os"
 	"os/exec"
+	"path/filepath"
+	"strings"
 	"time"
 )
 
 // LaunchOptions defines runtime execution parameters.
 type LaunchOptions struct {
+	VMName     string
 	Executable string
 	Args       []string
 	WorkDir    string
+	LogFile    string // Empty if logging is disabled by config
 	GuiMode    bool
 	DebugMode  bool
 }
 
 // Launch executes the emulator process synchronously (CLI) or detached (GUI).
+// Concurrency safety is enforced at the OS kernel level via QEMU's native block layer
+// locking (ADR-0002), without artificial lock files.
 func Launch(opts LaunchOptions) error {
 	cmd := exec.Command(opts.Executable, opts.Args...)
 	cmd.Dir = opts.WorkDir
 
+	var logWriter io.WriteCloser
+	if opts.LogFile != "" {
+		logPath := filepath.Join(opts.WorkDir, opts.LogFile)
+		f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+		if err != nil {
+			return fmt.Errorf("failed to open log file %s: %w", opts.LogFile, err)
+		}
+		logWriter = f
+		defer f.Close()
+
+		timestamp := time.Now().Format("2006-01-02 15:04:05")
+		header := fmt.Sprintf("\n--- [UVM Session Start: %s | Executable: %s] ---\nCommand: %s %s\n\n",
+			timestamp, filepath.Base(opts.Executable), opts.Executable, strings.Join(opts.Args, " "))
+		_, _ = f.WriteString(header)
+	}
+
 	if opts.GuiMode {
 		// Windowless detached execution (using w.exe)
 		var stderrBuf bytes.Buffer
-		cmd.Stderr = &stderrBuf
+		if logWriter != nil {
+			cmd.Stdout = logWriter
+			cmd.Stderr = io.MultiWriter(&stderrBuf, logWriter)
+		} else {
+			cmd.Stderr = &stderrBuf
+		}
 
 		if err := cmd.Start(); err != nil {
 			return fmt.Errorf("failed to start emulator process: %w", err)
 		}
 
-		// Initial launch grace period to catch immediate startup errors (e.g. disk lock collisions)
+		// Initial launch grace period to catch immediate startup errors (e.g. disk block lock collisions)
 		done := make(chan error, 1)
 		go func() {
 			done <- cmd.Wait()
@@ -48,14 +76,19 @@ func Launch(opts LaunchOptions) error {
 			}
 			return nil
 		case <-time.After(1500 * time.Millisecond):
-			// Process is running healthy in background
+			// Process is running healthy in background and has passed QEMU block-layer lock checks
 			return nil
 		}
 	}
 
-	// Interactive synchronous execution streaming stdout/stderr
-	cmd.Stdout = os.Stdout
-	cmd.Stderr = os.Stderr
+	// Interactive synchronous execution
+	if logWriter != nil {
+		cmd.Stdout = io.MultiWriter(os.Stdout, logWriter)
+		cmd.Stderr = io.MultiWriter(os.Stderr, logWriter)
+	} else {
+		cmd.Stdout = os.Stdout
+		cmd.Stderr = os.Stderr
+	}
 	cmd.Stdin = os.Stdin
 
 	if err := cmd.Run(); err != nil {
