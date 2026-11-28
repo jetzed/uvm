@@ -34,6 +34,19 @@ func ApplyDefaults(cfg *VMConfig) {
 	if cfg.Version == "" {
 		cfg.Version = "1"
 	}
+	if cfg.Machine.Arch == "" {
+		cfg.Machine.Arch = "x86_64"
+	}
+	if cfg.Machine.Chipset == "" {
+		cfg.Machine.Chipset = "q35"
+	}
+	if cfg.Machine.RTCBase == "" {
+		if cfg.OS == "windows" {
+			cfg.Machine.RTCBase = "localtime"
+		} else {
+			cfg.Machine.RTCBase = "utc"
+		}
+	}
 	if cfg.Runtime.Flavor == "" {
 		cfg.Runtime.Flavor = "winq-emu"
 	}
@@ -62,6 +75,9 @@ func ApplyDefaults(cfg *VMConfig) {
 			cfg.Acceleration.Mode = "raw-native"
 		}
 	}
+	if cfg.Acceleration.Backend == "" {
+		cfg.Acceleration.Backend = "auto"
+	}
 	if cfg.Graphics.Mode == "" {
 		if cfg.OS == "windows" {
 			cfg.Graphics.Mode = "virtio-2d"
@@ -71,6 +87,10 @@ func ApplyDefaults(cfg *VMConfig) {
 	}
 	if cfg.Graphics.Display == "" {
 		cfg.Graphics.Display = "sdl"
+	}
+	if cfg.Graphics.GL == nil {
+		gl := cfg.Graphics.Mode == "venus-3d" || cfg.Graphics.Mode == "virgl-3d"
+		cfg.Graphics.GL = &gl
 	}
 	if cfg.Graphics.Mode == "venus-3d" && cfg.Graphics.HostMemory == "" {
 		cfg.Graphics.HostMemory = "4G"
@@ -84,12 +104,21 @@ func ApplyDefaults(cfg *VMConfig) {
 	if cfg.Network.Mode == "" {
 		cfg.Network.Mode = "nat-portfwd"
 	}
+	if cfg.Network.Model == "" {
+		cfg.Network.Model = "virtio-net-pci"
+	}
 	if cfg.Peripherals.Audio == "" {
 		if cfg.OS == "windows" {
 			cfg.Peripherals.Audio = "intel-hda"
 		} else {
 			cfg.Peripherals.Audio = "virtio"
 		}
+	}
+	if cfg.Peripherals.AudioBackend == "" {
+		cfg.Peripherals.AudioBackend = "sdl"
+	}
+	if cfg.Peripherals.AudioRate <= 0 {
+		cfg.Peripherals.AudioRate = 48000
 	}
 	if cfg.Peripherals.Pointer == "" {
 		if cfg.OS == "windows" {
@@ -100,6 +129,9 @@ func ApplyDefaults(cfg *VMConfig) {
 	}
 	if cfg.Peripherals.Keyboard == "" {
 		cfg.Peripherals.Keyboard = "virtio"
+	}
+	if cfg.Peripherals.SharedFolder.HostPath != "" && cfg.Peripherals.SharedFolder.SecurityModel == "" {
+		cfg.Peripherals.SharedFolder.SecurityModel = "mapped-xattr"
 	}
 	if cfg.QMP.Socket == "" && cfg.QMP.Host == "" {
 		cfg.QMP.Host = "127.0.0.1"
@@ -124,11 +156,17 @@ func ApplyDefaults(cfg *VMConfig) {
 		if cfg.Storage.Disks[i].Format == "" {
 			cfg.Storage.Disks[i].Format = DetectDiskFormat(cfg.Storage.Disks[i].Path)
 		}
+		if cfg.Storage.Disks[i].Interface == "" {
+			cfg.Storage.Disks[i].Interface = "virtio"
+		}
 		if cfg.Storage.Disks[i].Cache == "" {
 			cfg.Storage.Disks[i].Cache = "writeback"
 		}
 		if cfg.Storage.Disks[i].AIO == "" {
 			cfg.Storage.Disks[i].AIO = "threads"
+		}
+		if cfg.Storage.Disks[i].Discard == "" {
+			cfg.Storage.Disks[i].Discard = "unmap"
 		}
 	}
 }

@@ -18,8 +18,9 @@ func ValidateVMConfig(cfg *VMConfig) error {
 		return fmt.Errorf("invalid machine name '%s': must be 1-63 alphanumeric characters, hyphens, or underscores", cfg.Name)
 	}
 
-	if cfg.Hardware.CPU.Cores <= 0 {
-		return fmt.Errorf("cpu cores must be greater than 0, got %d", cfg.Hardware.CPU.Cores)
+	if cfg.Hardware.CPU.Cores <= 0 || cfg.Hardware.CPU.Sockets <= 0 || cfg.Hardware.CPU.Threads <= 0 {
+		return fmt.Errorf("cpu cores (%d), sockets (%d), and threads (%d) must be greater than 0",
+			cfg.Hardware.CPU.Cores, cfg.Hardware.CPU.Sockets, cfg.Hardware.CPU.Threads)
 	}
 
 	validAccel := map[string]bool{
@@ -30,6 +31,22 @@ func ValidateVMConfig(cfg *VMConfig) error {
 	}
 	if !validAccel[cfg.Acceleration.Mode] {
 		return fmt.Errorf("unsupported acceleration mode '%s'", cfg.Acceleration.Mode)
+	}
+
+	validBackend := map[string]bool{
+		"":     true,
+		"auto": true,
+		"whpx": true,
+		"kvm":  true,
+		"hvf":  true,
+		"tcg":  true,
+	}
+	if !validBackend[cfg.Acceleration.Backend] {
+		return fmt.Errorf("unsupported acceleration backend '%s'", cfg.Acceleration.Backend)
+	}
+
+	if cfg.Machine.RTCBase != "" && cfg.Machine.RTCBase != "utc" && cfg.Machine.RTCBase != "localtime" {
+		return fmt.Errorf("unsupported machine rtc_base '%s' (must be 'utc' or 'localtime')", cfg.Machine.RTCBase)
 	}
 
 	validGfx := map[string]bool{

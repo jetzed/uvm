@@ -10,11 +10,15 @@ import (
 func compileStorage(cfg *config.VMConfig, runtimeShareDir string) ([]string, error) {
 	var args []string
 
-	// Primary VirtIO Disks
+	// Primary Drives
 	for _, d := range cfg.Storage.Disks {
+		iface := d.Interface
+		if iface == "" {
+			iface = "virtio"
+		}
 		var params []string
 		params = append(params, fmt.Sprintf("file=%s", d.Path))
-		params = append(params, "if=virtio")
+		params = append(params, fmt.Sprintf("if=%s", iface))
 		params = append(params, fmt.Sprintf("format=%s", d.Format))
 
 		if d.Cache != "" {
@@ -23,7 +27,13 @@ func compileStorage(cfg *config.VMConfig, runtimeShareDir string) ([]string, err
 		if d.AIO != "" {
 			params = append(params, fmt.Sprintf("aio=%s", d.AIO))
 		}
-		params = append(params, "discard=unmap", "detect-zeroes=unmap")
+		discard := d.Discard
+		if discard == "" {
+			discard = "unmap"
+		}
+		if discard != "none" && discard != "ignore" {
+			params = append(params, fmt.Sprintf("discard=%s", discard), fmt.Sprintf("detect-zeroes=%s", discard))
+		}
 
 		args = append(args, "-drive", strings.Join(params, ","))
 	}
@@ -34,10 +44,10 @@ func compileStorage(cfg *config.VMConfig, runtimeShareDir string) ([]string, err
 		if codeFile == "" && runtimeShareDir != "" {
 			codeFile = filepath.Join(runtimeShareDir, "edk2-x86_64-code.fd")
 		}
-		if codeFile != "" {
+		if codeFile != "" && codeFile != "none" {
 			args = append(args, "-drive", fmt.Sprintf("if=pflash,format=raw,unit=0,readonly=on,file=%s", codeFile))
 		}
-		if cfg.Firmware.Vars != "" {
+		if cfg.Firmware.Vars != "" && cfg.Firmware.Vars != "none" {
 			args = append(args, "-drive", fmt.Sprintf("if=pflash,format=raw,unit=1,file=%s", cfg.Firmware.Vars))
 		}
 	}

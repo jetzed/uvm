@@ -48,8 +48,12 @@ func compilePeripherals(cfg *config.VMConfig) ([]string, error) {
 		if tag == "" {
 			tag = "usbshare"
 		}
+		secModel := cfg.Peripherals.SharedFolder.SecurityModel
+		if secModel == "" {
+			secModel = "mapped-xattr"
+		}
 		args = append(args,
-			"-fsdev", fmt.Sprintf("local,id=fsdev0,path=%s,security_model=mapped-xattr", cfg.Peripherals.SharedFolder.HostPath),
+			"-fsdev", fmt.Sprintf("local,id=fsdev0,path=%s,security_model=%s", cfg.Peripherals.SharedFolder.HostPath, secModel),
 			"-device", fmt.Sprintf("virtio-9p-pci,fsdev=fsdev0,mount_tag=%s", tag),
 		)
 	}

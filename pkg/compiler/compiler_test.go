@@ -6,6 +6,8 @@ import (
 	"uvm/pkg/config"
 )
 
+func boolPtr(b bool) *bool { return &b }
+
 func TestCompileLinuxVenus3D(t *testing.T) {
 	cfg := &config.VMConfig{
 		Name: "arch-omarchy",
@@ -24,13 +26,14 @@ func TestCompileLinuxVenus3D(t *testing.T) {
 			},
 		},
 		Acceleration: config.AccelConfig{
-			Mode: "raw-native",
+			Mode:    "raw-native",
+			Backend: "whpx",
 		},
 		Graphics: config.GraphicsConfig{
 			Mode:       "venus-3d",
 			HostMemory: "6G",
 			Display:    "sdl",
-			GL:         true,
+			GL:         boolPtr(true),
 		},
 		Storage: config.StorageConfig{
 			Disks: []config.DiskConfig{
@@ -74,7 +77,7 @@ func TestCompileLinuxVenus3D(t *testing.T) {
 
 	// Parity assertions
 	assertions := []string{
-		"-name arch-omarchy,process=uvm-arch-omarchy",
+		"-name arch-omarchy",
 		"-machine q35",
 		"-m 12G",
 		"-rtc base=utc",
@@ -115,7 +118,8 @@ func TestCompileWindowsSafeHyperV(t *testing.T) {
 			},
 		},
 		Acceleration: config.AccelConfig{
-			Mode: "hyperv-safe",
+			Mode:    "hyperv-safe",
+			Backend: "whpx",
 		},
 		Graphics: config.GraphicsConfig{
 			Mode:    "virtio-2d",

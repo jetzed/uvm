@@ -4,6 +4,11 @@ version: "1"
 name: "sample-vm" # Unique machine identifier (RFC 1123: alphanumeric, hyphens, underscores)
 os: "linux"       # Target guest OS: "linux" | "windows" | "other"
 
+# Platform Architecture & Chipset (All optional overrides)
+machine:
+  arch: "x86_64"  # QEMU system target ("x86_64", "aarch64")
+  chipset: "q35"  # Machine board chipset ("q35", "pc", "virt")
+
 # Emulator Runtime Specification
 runtime:
   flavor: "winq-emu" # "winq-emu" (portable with Venus 3D/WHPX) | "system" | "qemu"
@@ -13,6 +18,8 @@ runtime:
 hardware:
   cpu:
     cores: 4        # Number of virtual CPU cores
+    sockets: 1      # CPU sockets
+    threads: 1      # Threads per core
     model: "host"   # CPU instruction profile: "host" (passthrough) | "qemu64"
   memory:
     size: "8G"      # Total guest RAM (e.g. "4G", "8G", "16G")
@@ -21,7 +28,8 @@ hardware:
 
 # Virtualization Accelerator Profile
 acceleration:
-  mode: "raw-native" # "raw-native" (Native WHPX/KVM) | "hyperv-safe" (Windows 11) | "tcg" (Software)
+  mode: "raw-native" # "raw-native" | "hyperv-safe" | "hyperv-perf" | "tcg"
+  backend: "auto"    # "auto" (whpx/kvm/hvf per host OS) | "whpx" | "kvm" | "hvf" | "tcg"
 
 # Display Adapter & GPU Acceleration
 graphics:

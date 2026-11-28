@@ -7,6 +7,11 @@ import (
 )
 
 func compileNetwork(cfg *config.VMConfig) ([]string, error) {
+	nicModel := cfg.Network.Model
+	if nicModel == "" {
+		nicModel = "virtio-net-pci"
+	}
+
 	switch cfg.Network.Mode {
 	case "nat-portfwd":
 		fwdStr := formatPortForwards(cfg.Network.Ports)
@@ -16,13 +21,13 @@ func compileNetwork(cfg *config.VMConfig) ([]string, error) {
 		}
 		return []string{
 			"-netdev", netdev,
-			"-device", "virtio-net-pci,netdev=net0",
+			"-device", fmt.Sprintf("%s,netdev=net0", nicModel),
 		}, nil
 
 	case "nat":
 		return []string{
 			"-netdev", "user,id=net0",
-			"-device", "virtio-net-pci,netdev=net0",
+			"-device", fmt.Sprintf("%s,netdev=net0", nicModel),
 		}, nil
 
 	case "isolated":
@@ -33,19 +38,19 @@ func compileNetwork(cfg *config.VMConfig) ([]string, error) {
 		}
 		return []string{
 			"-netdev", netdev,
-			"-device", "virtio-net-pci,netdev=net0",
+			"-device", fmt.Sprintf("%s,netdev=net0", nicModel),
 		}, nil
 
 	case "tap":
 		return []string{
 			"-netdev", fmt.Sprintf("tap,id=net0,ifname=%s", cfg.Network.TapInterface),
-			"-device", "virtio-net-pci,netdev=net0",
+			"-device", fmt.Sprintf("%s,netdev=net0", nicModel),
 		}, nil
 
 	case "hyperv-switch":
 		return []string{
 			"-netdev", fmt.Sprintf("tap,id=net0,ifname=%s", cfg.Network.HyperVSwitch),
-			"-device", "virtio-net-pci,netdev=net0",
+			"-device", fmt.Sprintf("%s,netdev=net0", nicModel),
 		}, nil
 
 	case "none", "":

@@ -4,7 +4,9 @@ package config
 type VMConfig struct {
 	Version      string            `yaml:"version"`
 	Name         string            `yaml:"name"`
+	ProcessName  string            `yaml:"process_name"` // Optional OS process identifier (passed to -name ...,process=)
 	OS           string            `yaml:"os"`
+	Machine      MachineConfig     `yaml:"machine"`
 	Runtime      RuntimeConfig     `yaml:"runtime"`
 	Hardware     HardwareConfig    `yaml:"hardware"`
 	Acceleration AccelConfig       `yaml:"acceleration"`
@@ -16,6 +18,16 @@ type VMConfig struct {
 	QMP          QMPConfig         `yaml:"qmp"`
 	Logging      LoggingConfig     `yaml:"logging"`
 	ExtraArgs    []string          `yaml:"extra_args"`
+}
+
+// MachineConfig defines platform chipset, RTC, and ACPI/boot policies.
+type MachineConfig struct {
+	Arch         string `yaml:"arch"`          // Target QEMU system architecture (default: "x86_64")
+	Chipset      string `yaml:"chipset"`       // Machine board chipset (default: "q35")
+	RTCBase      string `yaml:"rtc_base"`      // "utc" | "localtime" (auto-derived from OS when empty)
+	BootMenu     *bool  `yaml:"boot_menu"`     // Enable firmware boot selection menu (default: true)
+	NoReboot     *bool  `yaml:"no_reboot"`     // Exit emulator instead of rebooting guest (default: true)
+	DisableSleep *bool  `yaml:"disable_sleep"` // Disable ACPI S3/S4 sleep on q35 (default: true for q35)
 }
 
 // QMPConfig defines QEMU Monitor Protocol endpoint settings for stateless supervision.
@@ -53,17 +65,20 @@ type MemoryConfig struct {
 	FreePageReporting  bool   `yaml:"free_page_reporting"`
 }
 
-// AccelConfig defines hypervisor acceleration profile.
+// AccelConfig defines hypervisor acceleration profile and backend overrides.
 type AccelConfig struct {
-	Mode string `yaml:"mode"` // "raw-native", "hyperv-safe", "hyperv-perf", "tcg"
+	Mode          string   `yaml:"mode"`           // "raw-native", "hyperv-safe", "hyperv-perf", "tcg"
+	Backend       string   `yaml:"backend"`        // "auto" (host OS), "whpx", "kvm", "hvf", "tcg"
+	KernelIRQChip string   `yaml:"kernel_irqchip"` // "", "on", "off", "split"
+	CPUFlags      []string `yaml:"cpu_flags"`      // Optional explicit CPU feature flags override
 }
 
 // GraphicsConfig defines 2D/3D display adapters and GPU memory allocation.
 type GraphicsConfig struct {
 	Mode       string `yaml:"mode"`        // "venus-3d", "virgl-3d", "virtio-2d", "vga", "headless"
 	HostMemory string `yaml:"host_memory"` // Memory blob allocation (e.g. "4G", "6G")
-	Display    string `yaml:"display"`     // "sdl", "none"
-	GL         bool   `yaml:"gl"`          // OpenGL / Vulkan display backend flag
+	Display    string `yaml:"display"`     // "sdl", "gtk", "vnc", "none"
+	GL         *bool  `yaml:"gl"`          // OpenGL / Vulkan display backend flag (auto true for 3D modes)
 }
 
 // StorageConfig defines virtual disks and CD-ROM drives.
@@ -74,11 +89,13 @@ type StorageConfig struct {
 
 // DiskConfig specifies an individual virtual hard drive.
 type DiskConfig struct {
-	Path   string `yaml:"path"`
-	Size   string `yaml:"size"`   // e.g. "60G"
-	Format string `yaml:"format"` // "raw", "qcow2", "vhdx", "vmdk"
-	Cache  string `yaml:"cache"`  // "writeback", "none", "writethrough", "unsafe"
-	AIO    string `yaml:"aio"`    // "threads", "native"
+	Path      string `yaml:"path"`
+	Size      string `yaml:"size"`      // e.g. "60G"
+	Format    string `yaml:"format"`    // "raw", "qcow2", "vhdx", "vmdk"
+	Interface string `yaml:"interface"` // "virtio" (default), "nvme", "scsi", "ide"
+	Cache     string `yaml:"cache"`     // "writeback", "none", "writethrough", "unsafe"
+	AIO       string `yaml:"aio"`       // "threads", "native"
+	Discard   string `yaml:"discard"`   // "unmap" (default), "ignore", "none"
 }
 
 // FirmwareConfig defines firmware loading (UEFI pflash or legacy SeaBIOS).
@@ -90,7 +107,8 @@ type FirmwareConfig struct {
 
 // NetworkConfig defines guest networking, NAT, bridge, and port mappings.
 type NetworkConfig struct {
-	Mode         string       `yaml:"mode"` // "nat-portfwd", "nat", "isolated", "tap", "hyperv-switch", "none"
+	Mode         string       `yaml:"mode"`  // "nat-portfwd", "nat", "isolated", "tap", "hyperv-switch", "none"
+	Model        string       `yaml:"model"` // NIC model (default: "virtio-net-pci", e.g. "e1000")
 	Ports        []PortConfig `yaml:"ports"`
 	TapInterface string       `yaml:"tap_interface"`
 	HyperVSwitch string       `yaml:"hyperv_switch"`
@@ -105,7 +123,9 @@ type PortConfig struct {
 
 // PeripheralsConfig specifies audio, input devices, and shared folders.
 type PeripheralsConfig struct {
-	Audio        string             `yaml:"audio"` // "virtio", "intel-hda", "ac97", "none"
+	Audio        string             `yaml:"audio"`         // "virtio", "intel-hda", "ac97", "none"
+	AudioBackend string             `yaml:"audio_backend"` // "sdl" (default), "pa", "pipewire", "coreaudio", "dsound"
+	AudioRate    int                `yaml:"audio_rate"`    // Sample rate in Hz (default: 48000)
 	EnableMic    bool               `yaml:"enable_mic"`
 	Pointer      string             `yaml:"pointer"`  // "tablet-pinch", "tablet", "ps2", "none"
 	Keyboard     string             `yaml:"keyboard"` // "virtio", "usb", "ps2", "none"
@@ -117,8 +137,9 @@ type PeripheralsConfig struct {
 
 // SharedFolderConfig defines VirtIO-9p host directory sharing.
 type SharedFolderConfig struct {
-	HostPath string `yaml:"host_path"`
-	Tag      string `yaml:"tag"`
+	HostPath      string `yaml:"host_path"`
+	Tag           string `yaml:"tag"`
+	SecurityModel string `yaml:"security_model"` // "mapped-xattr" (default), "mapped-file", "none"
 }
 
 // WebcamConfig defines USB webcam host passthrough.

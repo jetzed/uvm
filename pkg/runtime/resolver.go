@@ -41,14 +41,20 @@ func ResolveEnvironment(cfg *config.VMConfig) (*Environment, error) {
 	}
 
 	// 2. User-isolated runtime store (%LOCALAPPDATA%\uvm\runtimes\<flavor>-<version>)
+	arch := cfg.Machine.Arch
+	if arch == "" {
+		arch = "x86_64"
+	}
+	qemuBin := "qemu-system-" + arch
+
 	paths := config.GetStandardPaths()
 	runtimeDir := filepath.Join(paths.Runtimes, fmt.Sprintf("%s-%s", cfg.Runtime.Flavor, cfg.Runtime.Version))
 
 	candidates := []string{
-		filepath.Join(runtimeDir, "bin", "qemu-system-x86_64.exe"),
-		filepath.Join(runtimeDir, "qemu-system-x86_64.exe"),
-		filepath.Join(runtimeDir, "bin", "qemu-system-x86_64"),
-		filepath.Join(runtimeDir, "qemu-system-x86_64"),
+		filepath.Join(runtimeDir, "bin", qemuBin+".exe"),
+		filepath.Join(runtimeDir, qemuBin+".exe"),
+		filepath.Join(runtimeDir, "bin", qemuBin),
+		filepath.Join(runtimeDir, qemuBin),
 	}
 
 	for _, cand := range candidates {
@@ -58,9 +64,9 @@ func ResolveEnvironment(cfg *config.VMConfig) (*Environment, error) {
 	}
 
 	// 3. Fallback to system PATH
-	sysBinary := "qemu-system-x86_64"
+	sysBinary := qemuBin
 	if runtime.GOOS == "windows" {
-		sysBinary = "qemu-system-x86_64.exe"
+		sysBinary = qemuBin + ".exe"
 	}
 
 	if sysPath, err := exec.LookPath(sysBinary); err == nil {

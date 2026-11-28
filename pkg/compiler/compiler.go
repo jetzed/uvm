@@ -11,26 +11,74 @@ import (
 func Compile(cfg *config.VMConfig, runtimeShareDir string, qmpSocket string) ([]string, error) {
 	var args []string
 
-	// 1. Identity & Base Chipset
-	nameFlag := fmt.Sprintf("%s,process=uvm-%s", cfg.Name, cfg.Name)
+	// 1. Identity & Base Chipset (All driven by config with documented defaults)
+	nameFlag := cfg.Name
+	if cfg.ProcessName != "" {
+		nameFlag = fmt.Sprintf("%s,process=%s", cfg.Name, cfg.ProcessName)
+	}
+	chipset := cfg.Machine.Chipset
+	if chipset == "" {
+		chipset = "q35"
+	}
+
+	cores := cfg.Hardware.CPU.Cores
+	if cores <= 0 {
+		cores = 1
+	}
+	sockets := cfg.Hardware.CPU.Sockets
+	if sockets <= 0 {
+		sockets = 1
+	}
+	threads := cfg.Hardware.CPU.Threads
+	if threads <= 0 {
+		threads = 1
+	}
+	totalVCPUs := cores * sockets * threads
+
 	args = append(args,
 		"-name", nameFlag,
-		"-machine", "q35",
-		"-smp", fmt.Sprintf("%d,sockets=%d,cores=%d,threads=%d",
-			cfg.Hardware.CPU.Cores, cfg.Hardware.CPU.Sockets, cfg.Hardware.CPU.Cores, cfg.Hardware.CPU.Threads),
+		"-machine", chipset,
+		"-smp", fmt.Sprintf("%d,sockets=%d,cores=%d,threads=%d", totalVCPUs, sockets, cores, threads),
 		"-m", cfg.Hardware.Memory.Size,
-		"-boot", "menu=on",
-		"-no-reboot",
-		"-global", "ICH9-LPC.disable_s3=1",
-		"-global", "ICH9-LPC.disable_s4=1",
 	)
 
-	// RTC Clock Base
-	if cfg.OS == "windows" {
-		args = append(args, "-rtc", "base=localtime")
-	} else {
-		args = append(args, "-rtc", "base=utc")
+	bootMenu := true
+	if cfg.Machine.BootMenu != nil {
+		bootMenu = *cfg.Machine.BootMenu
 	}
+	if bootMenu {
+		args = append(args, "-boot", "menu=on")
+	}
+
+	noReboot := true
+	if cfg.Machine.NoReboot != nil {
+		noReboot = *cfg.Machine.NoReboot
+	}
+	if noReboot {
+		args = append(args, "-no-reboot")
+	}
+
+	disableSleep := strings.HasPrefix(chipset, "q35")
+	if cfg.Machine.DisableSleep != nil {
+		disableSleep = *cfg.Machine.DisableSleep
+	}
+	if disableSleep {
+		args = append(args,
+			"-global", "ICH9-LPC.disable_s3=1",
+			"-global", "ICH9-LPC.disable_s4=1",
+		)
+	}
+
+	// RTC Clock Base
+	rtcBase := cfg.Machine.RTCBase
+	if rtcBase == "" {
+		if cfg.OS == "windows" {
+			rtcBase = "localtime"
+		} else {
+			rtcBase = "utc"
+		}
+	}
+	args = append(args, "-rtc", "base="+rtcBase)
 
 	// QMP Control Socket (override takes precedence over config endpoint)
 	qmpEndpoint := qmpSocket

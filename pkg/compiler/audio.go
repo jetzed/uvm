@@ -10,15 +10,24 @@ func compileAudio(cfg *config.VMConfig) ([]string, error) {
 		return nil, nil
 	}
 
-	freqOpt := ",out.frequency=48000"
+	backend := cfg.Peripherals.AudioBackend
+	if backend == "" {
+		backend = "sdl"
+	}
+	rate := cfg.Peripherals.AudioRate
+	if rate <= 0 {
+		rate = 48000
+	}
+
+	freqOpt := fmt.Sprintf(",out.frequency=%d", rate)
 	if cfg.Peripherals.EnableMic {
-		freqOpt += ",in.frequency=48000"
+		freqOpt += fmt.Sprintf(",in.frequency=%d", rate)
 	}
 	micOpt := ""
 	if !cfg.Peripherals.EnableMic {
 		micOpt = ",in.voices=0"
 	}
-	sndOpt := fmt.Sprintf("sdl,id=snd0%s%s", freqOpt, micOpt)
+	sndOpt := fmt.Sprintf("%s,id=snd0%s%s", backend, freqOpt, micOpt)
 
 	switch cfg.Peripherals.Audio {
 	case "virtio":

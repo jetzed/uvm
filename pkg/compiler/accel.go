@@ -2,42 +2,98 @@ package compiler
 
 import (
 	"fmt"
+	"runtime"
+	"strings"
 	"uvm/pkg/config"
 )
 
+// ResolveAccelBackend selects the QEMU -accel driver from config or host OS.
+func ResolveAccelBackend(backend, hostOS string) string {
+	if backend != "" && backend != "auto" {
+		return backend
+	}
+	switch hostOS {
+	case "windows":
+		return "whpx"
+	case "linux":
+		return "kvm"
+	case "darwin":
+		return "hvf"
+	default:
+		return "tcg"
+	}
+}
+
 func compileAccel(cfg *config.VMConfig) ([]string, error) {
+	return compileAccelForOS(cfg, runtime.GOOS)
+}
+
+func compileAccelForOS(cfg *config.VMConfig, hostOS string) ([]string, error) {
 	cpuModel := cfg.Hardware.CPU.Model
 	if cpuModel == "" {
 		cpuModel = "host"
 	}
+	backend := ResolveAccelBackend(cfg.Acceleration.Backend, hostOS)
 
 	switch cfg.Acceleration.Mode {
 	case "raw-native":
-		// Optimal for Linux Guests: pure host passthrough, stable timer & LUKS safe
+		// Pure host passthrough without synthetic timer enlightenments
+		accelOpt := backend
+		if cfg.Acceleration.KernelIRQChip != "" {
+			accelOpt += ",kernel-irqchip=" + cfg.Acceleration.KernelIRQChip
+		}
+		cpuOpt := cpuModel
+		if len(cfg.Acceleration.CPUFlags) > 0 {
+			cpuOpt += "," + strings.Join(cfg.Acceleration.CPUFlags, ",")
+		}
 		return []string{
-			"-accel", "whpx",
-			"-cpu", cpuModel,
+			"-accel", accelOpt,
+			"-cpu", cpuOpt,
 		}, nil
 
 	case "hyperv-safe":
-		// Universal stability for Windows: user-space IRQ chip, core enlightenments
+		// Windows guest stability profile (user-space IRQ chip when WHPX is active unless overridden)
+		accelOpt := backend
+		irqChip := cfg.Acceleration.KernelIRQChip
+		if irqChip == "" && backend == "whpx" {
+			irqChip = "off"
+		}
+		if irqChip != "" {
+			accelOpt += ",kernel-irqchip=" + irqChip
+		}
+		flags := cfg.Acceleration.CPUFlags
+		if len(flags) == 0 {
+			flags = []string{"hv_relaxed", "hv_spinlocks=0x1fff", "hv_vapic", "hv_time"}
+		}
 		return []string{
-			"-accel", "whpx,kernel-irqchip=off",
-			"-cpu", fmt.Sprintf("%s,hv_relaxed,hv_spinlocks=0x1fff,hv_vapic,hv_time", cpuModel),
+			"-accel", accelOpt,
+			"-cpu", fmt.Sprintf("%s,%s", cpuModel, strings.Join(flags, ",")),
 		}, nil
 
 	case "hyperv-perf":
-		// Maximum performance for high-load Windows VMs
+		// High-performance Windows guest profile with synthetic timers and frequencies
+		accelOpt := backend
+		if cfg.Acceleration.KernelIRQChip != "" {
+			accelOpt += ",kernel-irqchip=" + cfg.Acceleration.KernelIRQChip
+		}
+		flags := cfg.Acceleration.CPUFlags
+		if len(flags) == 0 {
+			flags = []string{"hv_relaxed", "hv_spinlocks=0x1fff", "hv_vapic", "hv_time", "hv_synic", "hv_stimer", "hv_frequencies"}
+		}
 		return []string{
-			"-accel", "whpx",
-			"-cpu", fmt.Sprintf("%s,hv_relaxed,hv_spinlocks=0x1fff,hv_vapic,hv_time,hv_synic,hv_stimer,hv_frequencies", cpuModel),
+			"-accel", accelOpt,
+			"-cpu", fmt.Sprintf("%s,%s", cpuModel, strings.Join(flags, ",")),
 		}, nil
 
 	case "tcg":
-		// Pure software instruction translation fallback
+		// Software instruction translation fallback
+		tcgCPU := cpuModel
+		if tcgCPU == "" || tcgCPU == "host" {
+			tcgCPU = "qemu64"
+		}
 		return []string{
 			"-accel", "tcg",
-			"-cpu", "qemu64",
+			"-cpu", tcgCPU,
 		}, nil
 
 	default:
