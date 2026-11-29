@@ -99,6 +99,8 @@ func buildEnvFromBinary(binPath string) *Environment {
 	if _, err := os.Stat(qemuImg); err != nil {
 		if p, err := exec.LookPath(imgName); err == nil {
 			qemuImg = p
+		} else {
+			qemuImg = ""
 		}
 	}
 
