@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.7.0] - 2026-11-29
+
+- **Added:**
+  - Host × Guest profile synthesizer (`pkg/template/generator.go`) generating tuned, editable `vm.yaml` configs across Windows, Linux, and macOS (`amd64`/`arm64`) for `linux`, `linux-server`, and `windows` guest profiles with safe compute/storage minimums.
+  - NVMe virtual storage compilation (`disk.interface: nvme` via `-drive if=none,id=diskN` + `-device nvme`) for out-of-the-box Windows 10/11 installation without external storage drivers, plus `aarch64` `edk2-aarch64-code.fd` and comma-escaped multi-ISO CD-ROM mounting (`-drive file=...,media=cdrom,readonly=on`, USB optical on ARM64).
+  - Safe lazy runtime provisioning (`pkg/supervisor/provision.go`) automatically creating missing relative disks (`qcow2`/`raw`) and copying per-machine UEFI NVRAM (`vars.fd`) on the first real `uvm start`, never on `--dry-run`, while refusing to auto-create missing external/absolute paths.
+  - Smart `uvm create` / `uvm init` flags (`--os`, `--cores`, `--memory`/`--ram`, `--disk-size`, `--disk-format`, `--iso`, `--virtio-iso`, `--host`, `--headless`, `-i`/`--interactive`), interactive setup wizard when machine name is omitted, and post-create configuration summary.
+  - Comprehensive unit tests covering NVMe/multi-ISO/ARM64 compiler paths, the 12-cell Host × Guest template matrix + Windows VirtIO upgrade path, lazy disk/NVRAM provisioning, and CLI argument/wizard parsing.
+- **Changed:**
+  - Switched default starter template (`pkg/template/sample.yaml`) and profile defaults to thin-provisioned `qcow2` (`disk.qcow2`, 40G) with safe Linux minimums (2 vCPUs, 4G RAM) and moved initial disk creation from `create`/`init` to first `start`.
+
 ## [0.6.0] - 2026-11-29
 
 - **Added:**
