@@ -96,15 +96,16 @@ pkg/
 │
 ├── supervisor/         # Process lifecycle, lazy provisioning, and QMP control
 │   ├── launcher.go     # Process execution (Sync CLI vs Detached GUI) & opt-in log
-│   ├── provision.go    # Lazy qcow2/raw disk & UEFI NVRAM provisioning on first start
+│   ├── provision.go    # Lazy disk/NVRAM provisioning & ISO pre-validation on start
 │   ├── qmp.go          # QEMU Monitor Protocol client (query-status, system_powerdown)
 │   └── banner.go       # Hardware summary terminal banner
 │
 ├── runtime/            # Runtime & QMP port allocation
 │   └── resolver.go     # Locating QEMU/qemu-img, firmware dir, free QMP ports
 │
-├── doctor/             # Host hypervisor pre-flight checks
-│   └── doctor.go       # WHPX (Windows), /dev/kvm (Linux), HVF (macOS)
+├── doctor/             # Host hypervisor & emulator availability checks
+│   ├── doctor.go       # Hypervisor, store paths, QEMU/qemu-img probes
+│   └── whpx_*.go       # User-mode WinHvPlatform.dll WHPX probe (Windows)
 │
 ├── template/           # Host x Guest profile generator
 │   └── generator.go    # Dynamic Host x Guest config builder & YAML renderer
