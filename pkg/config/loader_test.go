@@ -3,7 +3,10 @@ package config
 import (
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
+
+	"gopkg.in/yaml.v3"
 )
 
 func TestLoadVMConfig(t *testing.T) {
@@ -78,6 +81,60 @@ func TestValidationErrors(t *testing.T) {
 		_, err := LoadVMConfig(confPath)
 		if err == nil {
 			t.Errorf("expected validation error for case '%s', got nil", tc.name)
+		}
+	}
+}
+
+func TestCompactYAMLSerializationOmitsEmptyOptionalFields(t *testing.T) {
+	glFalse := false
+	cfg := &VMConfig{
+		Version: "1",
+		Name:    "compact-win",
+		OS:      "windows",
+		Machine: MachineConfig{Arch: "x86_64", Chipset: "q35", RTCBase: "localtime"},
+		Runtime: RuntimeConfig{Flavor: "winq-emu", Version: "alpha10"},
+		Hardware: HardwareConfig{
+			CPU:    CPUConfig{Cores: 2, Model: "host"},
+			Memory: MemoryConfig{Size: "4G", Balloon: true, FreePageReporting: true},
+		},
+		Acceleration: AccelConfig{Mode: "hyperv-safe", Backend: "whpx"},
+		Graphics:     GraphicsConfig{Mode: "vga", Display: "sdl", GL: &glFalse},
+		Storage: StorageConfig{
+			Disks: []DiskConfig{{Path: "disk.qcow2", Size: "64G", Format: "qcow2", Interface: "nvme"}},
+		},
+		Firmware: FirmwareConfig{Type: "uefi", Vars: "edk2-i386-vars.fd"},
+		Network:  NetworkConfig{Mode: "nat-portfwd", Model: "e1000e"},
+		Peripherals: PeripheralsConfig{
+			Audio: "intel-hda", Pointer: "tablet", Keyboard: "usb", RNG: true,
+		},
+		QMP: QMPConfig{Host: "127.0.0.1", Port: 44001},
+	}
+
+	raw, err := yaml.Marshal(cfg)
+	if err != nil {
+		t.Fatalf("yaml.Marshal failed: %v", err)
+	}
+	text := string(raw)
+
+	for _, unwanted := range []string{
+		"process_name:",
+		"boot_menu:",
+		"executable:",
+		"kernel_irqchip:",
+		"cpu_flags:",
+		"shared_folder:",
+		"webcam:",
+		"socket:",
+		"extra_args:",
+	} {
+		if strings.Contains(text, unwanted) {
+			t.Errorf("did not expect empty optional key %q in serialized YAML:\n%s", unwanted, text)
+		}
+	}
+
+	for _, required := range []string{"gl: false", "isos: []", "enabled: false"} {
+		if !strings.Contains(text, required) {
+			t.Errorf("expected explicit field %q to remain in serialized YAML:\n%s", required, text)
 		}
 	}
 }

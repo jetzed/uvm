@@ -4,7 +4,7 @@ package config
 type VMConfig struct {
 	Version      string            `yaml:"version"`
 	Name         string            `yaml:"name"`
-	ProcessName  string            `yaml:"process_name"` // Optional OS process identifier (passed to -name ...,process=)
+	ProcessName  string            `yaml:"process_name,omitempty"` // Optional OS process identifier (passed to -name ...,process=)
 	OS           string            `yaml:"os"`
 	Machine      MachineConfig     `yaml:"machine"`
 	Runtime      RuntimeConfig     `yaml:"runtime"`
@@ -17,31 +17,31 @@ type VMConfig struct {
 	Peripherals  PeripheralsConfig `yaml:"peripherals"`
 	QMP          QMPConfig         `yaml:"qmp"`
 	Logging      LoggingConfig     `yaml:"logging"`
-	ExtraArgs    []string          `yaml:"extra_args"`
+	ExtraArgs    []string          `yaml:"extra_args,omitempty"`
 }
 
 // MachineConfig defines platform chipset, RTC, and ACPI/boot policies.
 type MachineConfig struct {
-	Arch         string `yaml:"arch"`          // Target QEMU system architecture (default: "x86_64")
-	Chipset      string `yaml:"chipset"`       // Machine board chipset (default: "q35")
-	RTCBase      string `yaml:"rtc_base"`      // "utc" | "localtime" (auto-derived from OS when empty)
-	BootMenu     *bool  `yaml:"boot_menu"`     // Enable firmware boot selection menu (default: true)
-	NoReboot     *bool  `yaml:"no_reboot"`     // Exit emulator instead of rebooting guest (default: true)
-	DisableSleep *bool  `yaml:"disable_sleep"` // Disable ACPI S3/S4 sleep on q35 (default: true for q35)
+	Arch         string `yaml:"arch,omitempty"`          // Target QEMU system architecture (default: "x86_64")
+	Chipset      string `yaml:"chipset,omitempty"`       // Machine board chipset (default: "q35")
+	RTCBase      string `yaml:"rtc_base,omitempty"`      // "utc" | "localtime" (auto-derived from OS when empty)
+	BootMenu     *bool  `yaml:"boot_menu,omitempty"`     // Enable firmware boot selection menu (default: true)
+	NoReboot     *bool  `yaml:"no_reboot,omitempty"`     // Exit emulator instead of rebooting guest (default: true)
+	DisableSleep *bool  `yaml:"disable_sleep,omitempty"` // Disable ACPI S3/S4 sleep on q35 (default: true for q35)
 }
 
 // QMPConfig defines QEMU Monitor Protocol endpoint settings for stateless supervision.
 type QMPConfig struct {
-	Host   string `yaml:"host"`   // TCP host (default: "127.0.0.1")
-	Port   int    `yaml:"port"`   // TCP port (0 = dynamically selected at launch)
-	Socket string `yaml:"socket"` // Optional UNIX socket path (overrides host/port)
+	Host   string `yaml:"host,omitempty"`   // TCP host (default: "127.0.0.1")
+	Port   int    `yaml:"port,omitempty"`   // TCP port (0 = dynamically selected at launch)
+	Socket string `yaml:"socket,omitempty"` // Optional UNIX socket path (overrides host/port)
 }
 
 // RuntimeConfig specifies the emulator flavor, version, or binary path.
 type RuntimeConfig struct {
-	Flavor     string `yaml:"flavor"`     // e.g. "winq-emu", "qemu", "system"
-	Version    string `yaml:"version"`    // e.g. "alpha10", "default"
-	Executable string `yaml:"executable"` // Optional explicit executable override
+	Flavor     string `yaml:"flavor"`               // e.g. "winq-emu", "qemu", "system"
+	Version    string `yaml:"version,omitempty"`    // e.g. "alpha10", "default"
+	Executable string `yaml:"executable,omitempty"` // Optional explicit executable override
 }
 
 // HardwareConfig defines CPU and RAM allocations.
@@ -53,32 +53,32 @@ type HardwareConfig struct {
 // CPUConfig defines virtual CPU count, topology, and instruction features.
 type CPUConfig struct {
 	Cores   int    `yaml:"cores"`
-	Sockets int    `yaml:"sockets"`
-	Threads int    `yaml:"threads"`
-	Model   string `yaml:"model"` // "host", "qemu64", etc.
+	Sockets int    `yaml:"sockets,omitempty"`
+	Threads int    `yaml:"threads,omitempty"`
+	Model   string `yaml:"model,omitempty"` // "host", "qemu64", etc.
 }
 
 // MemoryConfig defines guest RAM and dynamic ballooning options.
 type MemoryConfig struct {
-	Size               string `yaml:"size"` // e.g. "8G", "12G"
-	Balloon            bool   `yaml:"balloon"`
-	FreePageReporting  bool   `yaml:"free_page_reporting"`
+	Size              string `yaml:"size"` // e.g. "8G", "12G"
+	Balloon           bool   `yaml:"balloon"`
+	FreePageReporting bool   `yaml:"free_page_reporting"`
 }
 
 // AccelConfig defines hypervisor acceleration profile and backend overrides.
 type AccelConfig struct {
-	Mode          string   `yaml:"mode"`           // "raw-native", "hyperv-safe", "hyperv-perf", "tcg"
-	Backend       string   `yaml:"backend"`        // "auto" (host OS), "whpx", "kvm", "hvf", "tcg"
-	KernelIRQChip string   `yaml:"kernel_irqchip"` // "", "on", "off", "split"
-	CPUFlags      []string `yaml:"cpu_flags"`      // Optional explicit CPU feature flags override
+	Mode          string   `yaml:"mode"`                     // "raw-native", "hyperv-safe", "hyperv-perf", "tcg"
+	Backend       string   `yaml:"backend,omitempty"`        // "auto" (host OS), "whpx", "kvm", "hvf", "tcg"
+	KernelIRQChip string   `yaml:"kernel_irqchip,omitempty"` // "", "on", "off", "split"
+	CPUFlags      []string `yaml:"cpu_flags,omitempty"`      // Optional explicit CPU feature flags override
 }
 
 // GraphicsConfig defines 2D/3D display adapters and GPU memory allocation.
 type GraphicsConfig struct {
-	Mode       string `yaml:"mode"`        // "venus-3d", "virgl-3d", "virtio-2d", "vga", "headless"
-	HostMemory string `yaml:"host_memory"` // Memory blob allocation (e.g. "4G", "6G")
-	Display    string `yaml:"display"`     // "sdl", "gtk", "vnc", "none"
-	GL         *bool  `yaml:"gl"`          // OpenGL / Vulkan display backend flag (auto true for 3D modes)
+	Mode       string `yaml:"mode"`                  // "venus-3d", "virgl-3d", "virtio-2d", "vga", "headless"
+	HostMemory string `yaml:"host_memory,omitempty"` // Memory blob allocation (e.g. "4G", "6G")
+	Display    string `yaml:"display,omitempty"`     // "sdl", "gtk", "vnc", "none"
+	GL         *bool  `yaml:"gl,omitempty"`          // OpenGL / Vulkan display backend flag (auto true for 3D modes)
 }
 
 // StorageConfig defines virtual disks and CD-ROM drives.
@@ -90,28 +90,28 @@ type StorageConfig struct {
 // DiskConfig specifies an individual virtual hard drive.
 type DiskConfig struct {
 	Path      string `yaml:"path"`
-	Size      string `yaml:"size"`      // e.g. "60G"
-	Format    string `yaml:"format"`    // "raw", "qcow2", "vhdx", "vmdk"
-	Interface string `yaml:"interface"` // "virtio" (default), "nvme", "scsi", "ide"
-	Cache     string `yaml:"cache"`     // "writeback", "none", "writethrough", "unsafe"
-	AIO       string `yaml:"aio"`       // "threads", "native"
-	Discard   string `yaml:"discard"`   // "unmap" (default), "ignore", "none"
+	Size      string `yaml:"size,omitempty"`      // e.g. "60G"
+	Format    string `yaml:"format,omitempty"`    // "raw", "qcow2", "vhdx", "vmdk"
+	Interface string `yaml:"interface,omitempty"` // "virtio" (default), "nvme", "scsi", "ide"
+	Cache     string `yaml:"cache,omitempty"`     // "writeback", "none", "writethrough", "unsafe"
+	AIO       string `yaml:"aio,omitempty"`       // "threads", "native"
+	Discard   string `yaml:"discard,omitempty"`   // "unmap" (default), "ignore", "none"
 }
 
 // FirmwareConfig defines firmware loading (UEFI pflash or legacy SeaBIOS).
 type FirmwareConfig struct {
-	Type string `yaml:"type"` // "uefi", "bios"
-	Code string `yaml:"code"` // Shared code pflash file (empty = runtime default)
-	Vars string `yaml:"vars"` // Per-machine persistent NVRAM variables file
+	Type string `yaml:"type"`           // "uefi", "bios"
+	Code string `yaml:"code,omitempty"` // Shared code pflash file (empty = runtime default)
+	Vars string `yaml:"vars,omitempty"` // Per-machine persistent NVRAM variables file
 }
 
 // NetworkConfig defines guest networking, NAT, bridge, and port mappings.
 type NetworkConfig struct {
-	Mode         string       `yaml:"mode"`  // "nat-portfwd", "nat", "isolated", "tap", "hyperv-switch", "none"
-	Model        string       `yaml:"model"` // NIC model (default: "virtio-net-pci", e.g. "e1000")
-	Ports        []PortConfig `yaml:"ports"`
-	TapInterface string       `yaml:"tap_interface"`
-	HyperVSwitch string       `yaml:"hyperv_switch"`
+	Mode         string       `yaml:"mode"`                    // "nat-portfwd", "nat", "isolated", "tap", "hyperv-switch", "none"
+	Model        string       `yaml:"model,omitempty"`         // NIC model (default: "virtio-net-pci", e.g. "e1000")
+	Ports        []PortConfig `yaml:"ports,omitempty"`
+	TapInterface string       `yaml:"tap_interface,omitempty"`
+	HyperVSwitch string       `yaml:"hyperv_switch,omitempty"`
 }
 
 // PortConfig defines host-to-guest port forwardings.
@@ -123,35 +123,35 @@ type PortConfig struct {
 
 // PeripheralsConfig specifies audio, input devices, and shared folders.
 type PeripheralsConfig struct {
-	Audio        string             `yaml:"audio"`         // "virtio", "intel-hda", "ac97", "none"
-	AudioBackend string             `yaml:"audio_backend"` // "sdl" (default), "pa", "pipewire", "coreaudio", "dsound"
-	AudioRate    int                `yaml:"audio_rate"`    // Sample rate in Hz (default: 48000)
-	EnableMic    bool               `yaml:"enable_mic"`
-	Pointer      string             `yaml:"pointer"`  // "tablet-pinch", "tablet", "ps2", "none"
-	Keyboard     string             `yaml:"keyboard"` // "virtio", "usb", "ps2", "none"
-	SharedFolder SharedFolderConfig `yaml:"shared_folder"`
-	Webcam       WebcamConfig       `yaml:"webcam"`
+	Audio        string             `yaml:"audio,omitempty"`         // "virtio", "intel-hda", "ac97", "none"
+	AudioBackend string             `yaml:"audio_backend,omitempty"` // "sdl" (default), "pa", "pipewire", "coreaudio", "dsound"
+	AudioRate    int                `yaml:"audio_rate,omitempty"`    // Sample rate in Hz (default: 48000)
+	EnableMic    bool               `yaml:"enable_mic,omitempty"`
+	Pointer      string             `yaml:"pointer,omitempty"`       // "tablet-pinch", "tablet", "ps2", "none"
+	Keyboard     string             `yaml:"keyboard,omitempty"`      // "virtio", "usb", "ps2", "none"
+	SharedFolder SharedFolderConfig `yaml:"shared_folder,omitempty"`
+	Webcam       WebcamConfig       `yaml:"webcam,omitempty"`
 	RNG          bool               `yaml:"rng"`
 }
 
 // SharedFolderConfig defines VirtIO-9p host directory sharing.
 type SharedFolderConfig struct {
-	HostPath      string `yaml:"host_path"`
-	Tag           string `yaml:"tag"`
-	SecurityModel string `yaml:"security_model"` // "mapped-xattr" (default), "mapped-file", "none"
+	HostPath      string `yaml:"host_path,omitempty"`
+	Tag           string `yaml:"tag,omitempty"`
+	SecurityModel string `yaml:"security_model,omitempty"` // "mapped-xattr" (default), "mapped-file", "none"
 }
 
 // WebcamConfig defines USB webcam host passthrough.
 type WebcamConfig struct {
-	Enabled bool   `yaml:"enabled"`
-	USBID   string `yaml:"usb_id"` // "vendor:product" e.g. "046d:0825"
+	Enabled bool   `yaml:"enabled,omitempty"`
+	USBID   string `yaml:"usb_id,omitempty"` // "vendor:product" e.g. "046d:0825"
 }
 
 // LoggingConfig defines hypervisor and guest console logging policies.
 type LoggingConfig struct {
-	Enabled   bool   `yaml:"enabled"`    // Opt-in flag: default false (zero logs written unless enabled)
-	QemuLog   string `yaml:"qemu_log"`   // File for hypervisor stdout/stderr (default: "qemu.log" when enabled)
-	SerialLog string `yaml:"serial_log"` // File for guest serial console (default: "serial0.log" when enabled)
+	Enabled   bool   `yaml:"enabled"`              // Opt-in flag: default false (zero logs written unless enabled)
+	QemuLog   string `yaml:"qemu_log,omitempty"`   // File for hypervisor stdout/stderr (default: "qemu.log" when enabled)
+	SerialLog string `yaml:"serial_log,omitempty"` // File for guest serial console (default: "serial0.log" when enabled)
 }
 
 // PathsConfig holds standard OS directory locations for machines, runtimes, and cache.
