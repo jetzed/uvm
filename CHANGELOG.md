@@ -5,6 +5,15 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.1] - 2026-11-29
+
+- **Added:**
+  - Pre-launch validation of configured `storage.isos` paths in `EnsureRuntimeAssets` (fails with clear path error on actual `uvm start`, prints `[DRY-RUN] Warning:` without blocking `--dry-run`).
+  - Emulator binary and `qemu-img` discovery inside `uvm doctor` (scanning `%LOCALAPPDATA%\uvm\runtimes` / XDG runtime stores and `PATH`), plus a non-admin Windows `WinHvPlatform.dll` (`WHvGetCapability`) WHPX probe and comprehensive unit tests for `pkg/doctor`.
+- **Changed:**
+  - Added selective `omitempty` YAML tags on optional/empty fields in `pkg/config/types.go` so generated `vm.yaml` configs match the clean ~40-line style of `docs/examples/` while preserving `gl: false`, `isos: []`, and `logging.enabled: false`.
+  - Updated `README.md` Go version badge (`1.23+`) and normalized LF line endings across `docs/architecture.md` and `docs/specification.md`.
+
 ## [0.8.0] - 2026-11-29
 
 - **Added:**
