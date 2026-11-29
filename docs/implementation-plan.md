@@ -32,8 +32,7 @@ uvm/
 │   │   └── resolver.go             # Finding runtime binary, firmware, free QMP ports
 │   │
 │   ├── template/
-│   │   ├── embedded.go             # go:embed sample.yaml
-│   │   └── sample.yaml             # Embedded documented starter template
+│   │   └── generator.go            # Dynamic Host x Guest config synthesizer
 │   │
 │   ├── doctor/
 │   │   └── doctor.go               # Host hypervisor checks (WHPX / KVM / HVF)
@@ -41,7 +40,7 @@ uvm/
 │   └── version/
 │       └── version.go              # SemVer version & ldflags metadata
 │
-├── docs/                           # Complete architectural and spec documentation
+├── docs/                           # Complete architectural, spec, and example docs (examples/)
 ├── CHANGELOG.md
 ├── go.mod
 ├── go.sum
@@ -67,11 +66,11 @@ uvm/
 
 ### Phase 3: Process Execution & CLI
 
-- [x] Implement `cmd/uvm/main.go` with `start`, `stop`, `status`, `logs`, `init`/`create`, `list`, `doctor`, and `version`.
+- [x] Implement `cmd/uvm/main.go` with `start`, `stop`, `status`, `logs`, `create`, `list`, `doctor`, and `version`.
 - [x] Implement cross-platform `uvm setup` to install UVM into user bin directories.
 
 ### Phase 4: Template, Provisioning & Future Extensions
 
-- [x] Embed `pkg/template/sample.yaml` and implement the Host × Guest profile synthesizer (`pkg/template/generator.go`) covering `linux`, `linux-server`, and `windows` across Windows, Linux, and macOS (`amd64`/`arm64`).
-- [x] Add interactive setup wizard, create/init profile/resource flags, NVMe & multi-ISO compiler support, and safe lazy disk/NVRAM provisioning on first `uvm start` (`pkg/supervisor/provision.go`).
+- [x] Implement the Host × Guest profile synthesizer (`pkg/template/generator.go`) covering `linux` and `windows` (`2` vCPU / `4G` RAM sweet spots) across Windows, Linux, and macOS (`amd64`/`arm64`), alongside validated minimal docs examples (`docs/examples/`).
+- [x] Add interactive setup wizard on `uvm create` (and minimal `--os`/`-f` flags), NVMe & multi-ISO compiler support, and safe lazy disk/NVRAM provisioning on first `uvm start` (`pkg/supervisor/provision.go`).
 - [ ] Add remote template catalog downloader (`uvm template list`) and portable runtime installer (`uvm runtime install`).

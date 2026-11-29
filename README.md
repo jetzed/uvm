@@ -29,11 +29,11 @@
 
 UVM strictly follows OS standard filesystem conventions:
 
-| Component         | Windows (`%LOCALAPPDATA%\uvm`)                    | Linux (`$XDG_DATA_HOME/uvm`)                      |
-| :---------------- | :------------------------------------------------ | :------------------------------------------------ |
-| **Runtimes**      | `%LOCALAPPDATA%\uvm\runtimes\<flavor>-<version>\` | `~/.local/share/uvm/runtimes/<flavor>-<version>/` |
-| **Machines**      | `%LOCALAPPDATA%\uvm\machines\<vm-name>\`          | `~/.local/share/uvm/machines/<vm-name>/`          |
-| **Binary Install**| `%LOCALAPPDATA%\uvm\bin\`                        | `~/.local/bin/` (or `$XDG_BIN_HOME`)              |
+| Component          | Windows (`%LOCALAPPDATA%\uvm`)                    | Linux (`$XDG_DATA_HOME/uvm`)                      |
+| :----------------- | :------------------------------------------------ | :------------------------------------------------ |
+| **Runtimes**       | `%LOCALAPPDATA%\uvm\runtimes\<flavor>-<version>\` | `~/.local/share/uvm/runtimes/<flavor>-<version>/` |
+| **Machines**       | `%LOCALAPPDATA%\uvm\machines\<vm-name>\`          | `~/.local/share/uvm/machines/<vm-name>/`          |
+| **Binary Install** | `%LOCALAPPDATA%\uvm\bin\`                         | `~/.local/bin/` (or `$XDG_BIN_HOME`)              |
 
 ---
 
@@ -57,16 +57,12 @@ uvm create
 
 # Non-interactive Linux VM (2 vCPU, 4G RAM, 40G qcow2 thin-provisioned)
 uvm create my-arch
-# (Alias: uvm init my-arch)
 
-# Windows 10/11 VM ready for out-of-the-box install (NVMe + e1000e + 64G qcow2)
-uvm create win11 --os windows --ram 8G --disk-size 80G --iso C:\ISO\Win11.iso
-
-# Windows VM with VirtIO driver ISO attached (enables full VirtIO stack)
-uvm create win11 --os windows --iso C:\ISO\Win11.iso --virtio-iso C:\ISO\virtio-win.iso
+# Windows 10/11 VM ready for out-of-the-box install (2 vCPU, 4G RAM, 64G qcow2, NVMe + e1000e)
+uvm create win11 --os windows
 ```
 
-> `uvm create` writes only an editable `vm.yaml` config file (no disk space consumed upfront). Relative disks (`disk.qcow2`) and UEFI NVRAM files are provisioned lazily on the first `uvm start` — never during `--dry-run`.
+> `uvm create` generates only an editable `vm.yaml` (no disk space consumed upfront). Adjust RAM, CPU cores, disk size, installer ISO(s), or `graphics.mode: "headless"` directly in `vm.yaml`. Relative disks (`disk.qcow2`) and UEFI NVRAM files are provisioned lazily on the first `uvm start` — never during `--dry-run`.
 
 ### 3. Start, Stop & Monitor
 
@@ -95,7 +91,8 @@ uvm logs my-arch --serial
 - [Architecture Decision Records (ADRs)](docs/adr/README.md)
 - [QEMU Flag Compiler & Hardware Specification](docs/qemu-flag-compiler-spec.md)
 - [CLI Specification & Configuration Schema](docs/specification.md)
-- [Templates & Remote Catalog](docs/templates.md)
+- [Example Configurations (`linux.yaml` / `windows.yaml`)](docs/examples/linux.yaml)
+- [Templates & Host × Guest Profiles](docs/templates.md)
 - [Go Implementation Blueprint](docs/implementation-plan.md)
 - [Changelog & Release Notes](CHANGELOG.md)
 

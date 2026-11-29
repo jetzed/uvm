@@ -142,3 +142,16 @@ func TestBuildVMConfigErrorsAndOverrides(t *testing.T) {
 		t.Errorf("unexpected custom disk config: %+v", cfg.Storage.Disks[0])
 	}
 }
+
+func TestDocsExamplesLoadAndCompile(t *testing.T) {
+	for _, example := range []string{"linux.yaml", "windows.yaml"} {
+		path := filepath.Join("..", "..", "docs", "examples", example)
+		cfg, err := config.LoadVMConfig(path)
+		if err != nil {
+			t.Fatalf("failed to load %s: %v", path, err)
+		}
+		if _, err := compiler.Compile(cfg, "/opt/qemu/share", "tcp:127.0.0.1:44000"); err != nil {
+			t.Fatalf("failed to compile %s: %v", path, err)
+		}
+	}
+}

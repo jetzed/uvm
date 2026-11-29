@@ -106,10 +106,8 @@ pkg/
 ├── doctor/             # Host hypervisor pre-flight checks
 │   └── doctor.go       # WHPX (Windows), /dev/kvm (Linux), HVF (macOS)
 │
-├── template/           # Host x Guest profile generator & embedded starter YAML
-│   ├── generator.go    # Dynamic Host x Guest config builder & YAML renderer
-│   ├── embedded.go     # go:embed sample.yaml
-│   └── sample.yaml     # Documented starter template
+├── template/           # Host x Guest profile generator
+│   └── generator.go    # Dynamic Host x Guest config builder & YAML renderer
 │
 └── version/            # SemVer release & build metadata
     └── version.go      # Version, GitCommit, BuildDate reflection

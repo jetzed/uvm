@@ -1,0 +1,63 @@
+# Minimal Linux Workstation Example (`vm.yaml`)
+# For all optional fields (9p shared folders, webcam, raw CPU flags, UNIX QMP),
+# see docs/specification.md.
+# To run headless for SSH-only servers: set graphics.mode: "headless" and peripherals.audio: "none".
+
+version: "1"
+name: "linux-workstation"
+os: "linux"
+
+runtime:
+  flavor: "winq-emu" # Use "system" with backend "auto" on Linux/macOS hosts
+  version: "alpha10"
+
+hardware:
+  cpu:
+    cores: 2
+  memory:
+    size: "4G"
+    balloon: true
+    free_page_reporting: true
+
+acceleration:
+  mode: "raw-native"
+  backend: "auto"
+
+graphics:
+  mode: "venus-3d" # Use "virgl-3d" (Linux), "virtio-2d" (macOS), or "headless"
+  host_memory: "4G"
+  display: "sdl"
+  gl: true
+
+storage:
+  disks:
+    - path: "disk.qcow2"
+      size: "40G"
+      format: "qcow2"
+      interface: "virtio"
+  isos: [] # e.g. ["C:\\ISO\\archlinux-x86_64.iso"]
+
+firmware:
+  type: "uefi"
+  vars: "edk2-i386-vars.fd"
+
+network:
+  mode: "nat-portfwd"
+  model: "virtio-net-pci"
+  ports:
+    - host: 2222
+      guest: 22
+      protocol: "tcp"
+
+peripherals:
+  audio: "virtio"
+  pointer: "tablet-pinch"
+  keyboard: "virtio"
+  rng: true
+
+qmp:
+  host: "127.0.0.1"
+  port: 44000
+
+logging:
+  enabled: false

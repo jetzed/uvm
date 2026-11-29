@@ -1,0 +1,62 @@
+# Minimal Windows 10/11 Example (`vm.yaml`)
+# Uses inbox drivers (NVMe + e1000e + VGA) for zero-driver installation.
+# If you attach virtio-win.iso as a second ISO, switch interface -> "virtio",
+# network.model -> "virtio-net-pci", and graphics.mode -> "virtio-2d".
+
+version: "1"
+name: "windows-vm"
+os: "windows"
+
+runtime:
+  flavor: "winq-emu" # Use "system" on Linux/macOS hosts
+  version: "alpha10"
+
+hardware:
+  cpu:
+    cores: 2
+  memory:
+    size: "4G"
+    balloon: true
+    free_page_reporting: true
+
+acceleration:
+  mode: "hyperv-safe" # Use "raw-native" on Apple Silicon (aarch64)
+  backend: "auto"
+
+graphics:
+  mode: "vga"
+  display: "sdl"
+  gl: false
+
+storage:
+  disks:
+    - path: "disk.qcow2"
+      size: "64G"
+      format: "qcow2"
+      interface: "nvme"
+  isos: [] # e.g. ["C:\\ISO\\Win11.iso", "C:\\ISO\\virtio-win.iso"]
+
+firmware:
+  type: "uefi"
+  vars: "edk2-i386-vars.fd"
+
+network:
+  mode: "nat-portfwd"
+  model: "e1000e"
+  ports:
+    - host: 3390
+      guest: 3389
+      protocol: "tcp"
+
+peripherals:
+  audio: "intel-hda"
+  pointer: "tablet"
+  keyboard: "usb"
+  rng: true
+
+qmp:
+  host: "127.0.0.1"
+  port: 44001
+
+logging:
+  enabled: false

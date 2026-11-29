@@ -1,8 +1,8 @@
 # UVM Specification: Schema & CLI Interface
 
-## 1. Declarative Machine Schema (`vm.yaml`)
+## 1. Declarative Machine Schema (`vm.yaml`) — Complete Reference
 
-Every machine directory contains a `vm.yaml`. Below is the complete specification:
+Every machine directory contains a `vm.yaml`. Below is the **maximal reference specification** documenting all supported keys (see [`docs/examples/`](examples/linux.yaml) for minimal starter examples):
 
 ```yaml
 version: "1"
@@ -103,7 +103,7 @@ peripherals:
 # QEMU Monitor Protocol (Stateless lifecycle control for stop/status)
 qmp:
   host: "127.0.0.1"     # Loopback bind host
-  port: 44000           # TCP port (auto-allocated from 44000-44799 on init/create; 0 = dynamic)
+  port: 44000           # TCP port (auto-allocated from 44000-44799 on create; 0 = dynamic)
   socket: ""            # Optional UNIX socket path (overrides host/port)
 
 # Logging Policies (Opt-in: default disabled, zero files written unless enabled)
@@ -124,7 +124,7 @@ extra_args: []
 uvm [command] [flags]
 
 COMMANDS:
-  create, init [name]    Create a new VM configuration (runs wizard if omitted)
+  create [name]          Create a new VM configuration (runs wizard if omitted)
   start [name]           Boot a virtual machine (defaults to current dir)
   stop <name>            Gracefully stop a running VM via per-machine QMP socket
   status [name]          Query live status via per-machine QMP socket
@@ -139,19 +139,9 @@ FLAGS (for 'start'):
   -g, --gui              Launch in silent windowless GUI mode (w.exe)
       --dry-run          Assemble and print QEMU command without executing
 
-FLAGS (for 'create' / 'init'):
-      --os <profile>     Guest profile: linux (default), linux-server, windows
-      --cores <n>        Virtual CPU core count (defaults to profile minimum)
-      --memory <size>    Guest RAM allocation, e.g. 4G, 8G (--ram alias)
-      --disk-size <s>    Primary disk capacity, e.g. 40G, 64G
-      --disk-format f    Disk container format: qcow2 (default) or raw
-      --iso <path>       Primary installer ISO image path
-      --virtio-iso p     Secondary VirtIO driver ISO (enables VirtIO on Windows)
-      --host <os[/a]>    Target host preset: windows, linux, darwin, darwin/arm64
-      --headless         Configure headless display (display: none, audio: false)
-  -i, --interactive      Launch interactive setup wizard
+FLAGS (for 'create'):
+      --os <profile>     Guest profile: linux (default) or windows
   -f, --force            Overwrite existing vm.yaml
-      --qmp-port <port>  Explicit QMP port (0 = auto-allocate from 44000-44799)
 
 GLOBAL FLAGS:
   -v, --version         Show UVM version
