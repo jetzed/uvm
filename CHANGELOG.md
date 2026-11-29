@@ -5,6 +5,18 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.8.0] - 2026-11-29
+
+- **Added:**
+  - Minimal validated starter examples in `docs/examples/linux.yaml` and `docs/examples/windows.yaml`, covered by unit tests (`TestDocsExamplesLoadAndCompile`) alongside `docs/specification.md` as the complete maximal schema reference.
+- **Changed:**
+  - Simplified `uvm create` to either launch the interactive setup wizard (when invoked without a machine name) or quickly scaffold `vm.yaml` with minimal flags (`--os <linux|windows>` and `-f/--force`), keeping `headless` mode and hardware tweaks cleanly declarative inside `vm.yaml`.
+  - Standardized default hardware sweet spots for both `linux` and `windows` profiles to `2` vCPUs and `4G` RAM (`40G` Linux / `64G` Windows `qcow2` lazy disks).
+  - Fixed table column pipe padding and alignment warnings in `README.md`.
+- **Removed:**
+  - Removed `pkg/template/sample.yaml`, `pkg/template/embedded.go`, and `GetSample()` from the compiled binary so `pkg/template/generator.go` is the single source of truth.
+  - Removed the redundant `uvm init` alias, the `linux-server` profile preset, and hardware/override CLI flags (`--cores`, `--memory`, `--ram`, `--disk-size`, `--disk-format`, `--iso`, `--virtio-iso`, `--host`, `--headless`, `--qmp-port`, `-i`).
+
 ## [0.7.0] - 2026-11-29
 
 - **Added:**
