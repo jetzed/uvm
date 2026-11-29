@@ -5,6 +5,27 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.6.0] - 2026-11-29
+
+- **Added:**
+  - Config-driven QMP endpoint (`qmp.host`, `qmp.port`, `qmp.socket`) supporting both TCP loopback and UNIX sockets in `vm.yaml`.
+  - Free QMP port allocator (`44000-44799`) checking both OS socket availability and existing machine configurations during `init` / `create`.
+  - Declarative compiler controls (`machine.*`, `acceleration.backend/kernel_irqchip/cpu_flags`, `graphics.gl`, `storage.disks[].interface/discard`, `network.model`, `peripherals.audio_backend/audio_rate/security_model`, and optional `process_name`).
+  - Automatic disk image creation (`qemu-img`) and UEFI NVRAM copy provisioning in `uvm init` / `uvm create`, plus `--force` and `--qmp-port` flags.
+  - Cross-platform `uvm doctor` support for macOS (`kern.hv_support`) and XDG/platform-appropriate binary path resolution in `uvm setup`.
+  - Comprehensive unit tests covering `template`, `supervisor` (mock QMP & launcher), `runtime` port allocation, `compiler` cross-platform profiles, and CLI flag parsing.
+- **Changed:**
+  - Removed hardcoded `-accel whpx`, fixed `-smp` total vCPU calculation (`cores * sockets * threads`), and made `-name` process attribute opt-in via `process_name`.
+  - Updated `uvm logs` and `LaunchOptions.LogFile` to support configurable relative and absolute file paths.
+  - Aligned GitHub Actions CI matrix with Go `1.23` / `1.24`, split POSIX `-race` and Windows test jobs, and refreshed repository documentation.
+- **Fixed:**
+  - Fixed `uvm status` and `uvm stop` always targeting hardcoded `127.0.0.1:4444` instead of each VM's QMP endpoint.
+  - Fixed `uvm start -c <file>` flag parsing bug where the config path was misread as the positional machine target.
+  - Fixed `init`/`create` missing RFC 1123 name validation and silent overwrites of existing configs.
+  - Fixed serial logging emitting `-serial` flags when `logging.enabled` was `false`.
+- **Removed:**
+  - Removed redundant `--debug` / `-d` flag, unused `DebugMode` field, dead `GlobalConfig` / `RegistriesConfig` structs, and deprecated `peripherals.serial_log`.
+
 ## [0.5.0] - 2026-11-29
 
 - **Added:**
