@@ -256,3 +256,104 @@ func TestCompileAccelAutoByHostOS(t *testing.T) {
 		}
 	}
 }
+
+func TestCompileNVMeAndMultiISO(t *testing.T) {
+	cfg := &config.VMConfig{
+		Name: "win-nvme",
+		OS:   "windows",
+		Machine: config.MachineConfig{
+			Arch:    "x86_64",
+			Chipset: "q35",
+		},
+		Hardware: config.HardwareConfig{
+			CPU:    config.CPUConfig{Cores: 4, Model: "host"},
+			Memory: config.MemoryConfig{Size: "8G"},
+		},
+		Acceleration: config.AccelConfig{
+			Mode:    "hyperv-safe",
+			Backend: "whpx",
+		},
+		Storage: config.StorageConfig{
+			Disks: []config.DiskConfig{
+				{
+					Path:      "disk.qcow2",
+					Format:    "qcow2",
+					Interface: "nvme",
+					Cache:     "writeback",
+					AIO:       "threads",
+					Discard:   "unmap",
+				},
+			},
+			ISOs: []string{"Win11,Pro.iso", "virtio-win.iso"},
+		},
+		Firmware: config.FirmwareConfig{Type: "uefi", Vars: "edk2-i386-vars.fd"},
+		Graphics: config.GraphicsConfig{Mode: "vga", Display: "sdl"},
+		Network:  config.NetworkConfig{Mode: "nat", Model: "e1000e"},
+	}
+
+	args, err := Compile(cfg, "/opt/qemu/share", "tcp:127.0.0.1:44005")
+	if err != nil {
+		t.Fatalf("Compile failed: %v", err)
+	}
+	cmdStr := strings.Join(args, " ")
+
+	for _, want := range []string{
+		"-drive file=disk.qcow2,if=none,id=disk0,format=qcow2,cache=writeback,aio=threads,discard=unmap,detect-zeroes=unmap",
+		"-device nvme,serial=uvm-disk0,drive=disk0",
+		"-drive file=Win11,,Pro.iso,media=cdrom,readonly=on",
+		"-drive file=virtio-win.iso,media=cdrom,readonly=on",
+	} {
+		if !strings.Contains(cmdStr, want) {
+			t.Errorf("expected [%s] in compiled command:\n%s", want, cmdStr)
+		}
+	}
+}
+
+func TestCompileARM64FirmwareAndUSBOptical(t *testing.T) {
+	cfg := &config.VMConfig{
+		Name: "arm-box",
+		OS:   "linux",
+		Machine: config.MachineConfig{
+			Arch:    "aarch64",
+			Chipset: "virt",
+		},
+		Hardware: config.HardwareConfig{
+			CPU:    config.CPUConfig{Cores: 4, Model: "host"},
+			Memory: config.MemoryConfig{Size: "4G"},
+		},
+		Acceleration: config.AccelConfig{
+			Mode:    "raw-native",
+			Backend: "hvf",
+		},
+		Storage: config.StorageConfig{
+			Disks: []config.DiskConfig{{Path: "disk.qcow2", Format: "qcow2", Interface: "virtio"}},
+			ISOs:  []string{"ubuntu-24.04-arm64.iso", "extra.iso"},
+		},
+		Firmware: config.FirmwareConfig{Type: "uefi", Vars: "edk2-arm-vars.fd"},
+		Graphics: config.GraphicsConfig{Mode: "virtio-2d", Display: "cocoa"},
+		Network:  config.NetworkConfig{Mode: "nat", Model: "virtio-net-pci"},
+	}
+
+	args, err := Compile(cfg, "/opt/homebrew/share/qemu", "tcp:127.0.0.1:44006")
+	if err != nil {
+		t.Fatalf("Compile failed: %v", err)
+	}
+	cmdStr := strings.Join(args, " ")
+
+	for _, want := range []string{
+		"edk2-aarch64-code.fd",
+		"-drive if=pflash,format=raw,unit=1,file=edk2-arm-vars.fd",
+		"-device qemu-xhci,id=uvmcdxhci",
+		"-drive file=ubuntu-24.04-arm64.iso,if=none,id=cdrom0,media=cdrom,readonly=on",
+		"-device usb-storage,bus=uvmcdxhci.0,drive=cdrom0",
+		"-drive file=extra.iso,if=none,id=cdrom1,media=cdrom,readonly=on",
+		"-device usb-storage,bus=uvmcdxhci.0,drive=cdrom1",
+	} {
+		if !strings.Contains(cmdStr, want) {
+			t.Errorf("expected [%s] in compiled ARM64 command:\n%s", want, cmdStr)
+		}
+	}
+	if count := strings.Count(cmdStr, "-device qemu-xhci,id=uvmcdxhci"); count != 1 {
+		t.Errorf("expected exactly 1 qemu-xhci controller, found %d", count)
+	}
+}
