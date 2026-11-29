@@ -98,5 +98,35 @@ func EnsureRuntimeAssets(cfg *config.VMConfig, env *runtime.Environment, vmDir s
 		}
 	}
 
+	// Validate configured ISO images before launching QEMU
+	for _, iso := range cfg.Storage.ISOs {
+		isoTrim := strings.TrimSpace(iso)
+		if isoTrim == "" {
+			continue
+		}
+		isoPath := isoTrim
+		if !filepath.IsAbs(isoPath) {
+			isoPath = filepath.Join(vmDir, isoPath)
+		}
+		fi, err := os.Stat(isoPath)
+		if err != nil {
+			if os.IsNotExist(err) {
+				if dryRun {
+					fmt.Printf("[DRY-RUN] Warning: installer ISO '%s' not found at %s.\n", isoTrim, isoPath)
+					continue
+				}
+				return fmt.Errorf("installer ISO '%s' not found at '%s' (verify storage.isos in vm.yaml)", isoTrim, isoPath)
+			}
+			return fmt.Errorf("failed to inspect ISO '%s': %w", isoPath, err)
+		}
+		if fi.IsDir() {
+			if dryRun {
+				fmt.Printf("[DRY-RUN] Warning: ISO path '%s' is a directory, expected an image file.\n", isoPath)
+				continue
+			}
+			return fmt.Errorf("ISO path '%s' is a directory, expected an image file", isoPath)
+		}
+	}
+
 	return nil
 }

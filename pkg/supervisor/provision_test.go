@@ -138,3 +138,57 @@ func TestEnsureRuntimeAssetsCreatesMissingRelativeDiskViaQemuImg(t *testing.T) {
 		t.Errorf("expected provisioned disk at %s: %v", filepath.Join(vmDir, "disks", "boot.qcow2"), err)
 	}
 }
+
+func TestEnsureRuntimeAssetsValidatesISOs(t *testing.T) {
+	vmDir := t.TempDir()
+	existingDisk := filepath.Join(vmDir, "disk.qcow2")
+	if err := os.WriteFile(existingDisk, []byte("disk"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	relISO := filepath.Join(vmDir, "install.iso")
+	absISO := filepath.Join(t.TempDir(), "virtio.iso")
+	if err := os.WriteFile(relISO, []byte("iso1"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(absISO, []byte("iso2"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	// Valid relative and absolute ISOs pass
+	cfgOK := &config.VMConfig{
+		Storage: config.StorageConfig{
+			Disks: []config.DiskConfig{{Path: "disk.qcow2"}},
+			ISOs:  []string{"install.iso", absISO},
+		},
+	}
+	if err := EnsureRuntimeAssets(cfgOK, &runtime.Environment{}, vmDir, false); err != nil {
+		t.Fatalf("expected valid ISOs to pass, got %v", err)
+	}
+
+	// Missing ISO fails on normal start but warns cleanly on dry-run
+	cfgMissing := &config.VMConfig{
+		Storage: config.StorageConfig{
+			Disks: []config.DiskConfig{{Path: "disk.qcow2"}},
+			ISOs:  []string{"missing.iso"},
+		},
+	}
+	if err := EnsureRuntimeAssets(cfgMissing, &runtime.Environment{}, vmDir, true); err != nil {
+		t.Errorf("expected dry-run with missing ISO to succeed with warning, got %v", err)
+	}
+	if err := EnsureRuntimeAssets(cfgMissing, &runtime.Environment{}, vmDir, false); err == nil || !strings.Contains(err.Error(), "not found at") {
+		t.Errorf("expected crisp ISO not-found error on start, got %v", err)
+	}
+
+	// Directory ISO path rejected
+	isoDir := t.TempDir()
+	cfgDir := &config.VMConfig{
+		Storage: config.StorageConfig{
+			Disks: []config.DiskConfig{{Path: "disk.qcow2"}},
+			ISOs:  []string{isoDir},
+		},
+	}
+	if err := EnsureRuntimeAssets(cfgDir, &runtime.Environment{}, vmDir, false); err == nil || !strings.Contains(err.Error(), "is a directory") {
+		t.Errorf("expected directory ISO rejection error, got %v", err)
+	}
+}
