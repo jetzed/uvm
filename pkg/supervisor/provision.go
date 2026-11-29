@@ -1,0 +1,102 @@
+package supervisor
+
+import (
+	"fmt"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+	"uvm/pkg/config"
+	"uvm/pkg/runtime"
+)
+
+// EnsureRuntimeAssets safely initializes missing relative virtual disks and UEFI NVRAM
+// variables before starting QEMU, while refusing to auto-create missing external paths
+// or modify files during dry-run checks.
+func EnsureRuntimeAssets(cfg *config.VMConfig, env *runtime.Environment, vmDir string, dryRun bool) error {
+	for _, d := range cfg.Storage.Disks {
+		if strings.TrimSpace(d.Path) == "" {
+			continue
+		}
+
+		isAbs := filepath.IsAbs(d.Path)
+		diskDest := d.Path
+		if !isAbs {
+			diskDest = filepath.Join(vmDir, d.Path)
+		}
+
+		if _, err := os.Stat(diskDest); err == nil {
+			continue
+		} else if !os.IsNotExist(err) {
+			return fmt.Errorf("failed to inspect disk '%s': %w", diskDest, err)
+		}
+
+		if isAbs {
+			return fmt.Errorf("external disk image not found at '%s' (refusing to auto-create external path)", diskDest)
+		}
+		if strings.TrimSpace(d.Size) == "" {
+			return fmt.Errorf("disk image '%s' not found in %s and no size is specified in vm.yaml", d.Path, vmDir)
+		}
+
+		format := d.Format
+		if format == "" {
+			format = config.DetectDiskFormat(d.Path)
+		}
+
+		if dryRun {
+			fmt.Printf("[DRY-RUN] Note: disk '%s' (%s, %s) will be created on first start.\n", d.Path, d.Size, format)
+			continue
+		}
+
+		if env == nil || env.QemuImg == "" {
+			return fmt.Errorf("disk image '%s' does not exist and qemu-img executable was not found to create it", d.Path)
+		}
+
+		if err := os.MkdirAll(filepath.Dir(diskDest), 0755); err != nil {
+			return fmt.Errorf("failed to create directory for disk '%s': %w", diskDest, err)
+		}
+
+		fmt.Printf("[Provisioning] Creating initial virtual disk: %s (%s, %s)...\n", d.Path, d.Size, format)
+		out, err := exec.Command(env.QemuImg, "create", "-f", format, diskDest, d.Size).CombinedOutput()
+		if err != nil {
+			return fmt.Errorf("qemu-img failed to create '%s': %w (%s)", diskDest, err, strings.TrimSpace(string(out)))
+		}
+	}
+
+	// Provision per-machine UEFI NVRAM variables file if missing locally
+	if cfg.Firmware.Type == "uefi" && cfg.Firmware.Vars != "" && cfg.Firmware.Vars != "none" && !filepath.IsAbs(cfg.Firmware.Vars) {
+		varsDest := filepath.Join(vmDir, cfg.Firmware.Vars)
+		if _, err := os.Stat(varsDest); os.IsNotExist(err) && env != nil && env.ShareDir != "" {
+			if dryRun {
+				fmt.Printf("[DRY-RUN] Note: UEFI NVRAM '%s' will be initialized from runtime assets on first start.\n", cfg.Firmware.Vars)
+				return nil
+			}
+			candidates := []string{
+				filepath.Join(env.ShareDir, filepath.Base(varsDest)),
+			}
+			if cfg.Machine.Arch == "aarch64" {
+				candidates = append(candidates,
+					filepath.Join(env.ShareDir, "edk2-arm-vars.fd"),
+					filepath.Join(env.ShareDir, "QEMU_VARS.fd"),
+				)
+			} else {
+				candidates = append(candidates,
+					filepath.Join(env.ShareDir, "edk2-i386-vars.fd"),
+					filepath.Join(env.ShareDir, "edk2-x86_64-vars.fd"),
+					filepath.Join(env.ShareDir, "OVMF_VARS.fd"),
+				)
+			}
+			for _, src := range candidates {
+				if data, err := os.ReadFile(src); err == nil {
+					if writeErr := os.WriteFile(varsDest, data, 0644); writeErr != nil {
+						return fmt.Errorf("failed to initialize UEFI NVRAM at '%s': %w", varsDest, writeErr)
+					}
+					fmt.Printf("[Provisioning] Initialized UEFI NVRAM: %s (from %s)\n", cfg.Firmware.Vars, filepath.Base(src))
+					break
+				}
+			}
+		}
+	}
+
+	return nil
+}

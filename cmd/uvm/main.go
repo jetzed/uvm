@@ -5,7 +5,6 @@ import (
 	"fmt"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
 	"strconv"
@@ -213,6 +212,11 @@ func handleStart(args []string) {
 	targetExe := env.QemuExe
 	if *gui && env.QemuExeW != "" {
 		targetExe = env.QemuExeW
+	}
+
+	if err := supervisor.EnsureRuntimeAssets(cfg, env, vmDir, *dryRun); err != nil {
+		fmt.Printf("[ERROR] %v\n", err)
+		os.Exit(1)
 	}
 
 	if *dryRun {
@@ -464,59 +468,6 @@ func handleInit(args []string) {
 	fmt.Printf("Initialized virtual machine '%s':\n", name)
 	fmt.Printf("  Config  : %s\n", destPath)
 	fmt.Printf("  QMP Port: %s:%d\n", cfg.QMP.Host, cfg.QMP.Port)
-
-	provisionStorageAndFirmware(cfg, targetDir)
-}
-
-func provisionStorageAndFirmware(cfg *config.VMConfig, targetDir string) {
-	env, err := runtime.ResolveEnvironment(cfg)
-	if err != nil {
-		fmt.Printf("  [Note] Skipping disk/UEFI provisioning (%v).\n", err)
-		return
-	}
-
-	// Provision primary virtual disk if missing and sized
-	if len(cfg.Storage.Disks) > 0 && cfg.Storage.Disks[0].Path != "" && cfg.Storage.Disks[0].Size != "" && env.QemuImg != "" {
-		d := cfg.Storage.Disks[0]
-		diskDest := d.Path
-		if !filepath.IsAbs(diskDest) {
-			diskDest = filepath.Join(targetDir, diskDest)
-		}
-		if _, err := os.Stat(diskDest); os.IsNotExist(err) {
-			if err := os.MkdirAll(filepath.Dir(diskDest), 0755); err == nil {
-				out, createErr := exec.Command(env.QemuImg, "create", "-f", d.Format, diskDest, d.Size).CombinedOutput()
-				if createErr != nil {
-					fmt.Printf("  [WARN] Failed to create disk %s: %v (%s)\n", diskDest, createErr, strings.TrimSpace(string(out)))
-				} else {
-					fmt.Printf("  Disk    : %s (%s, %s)\n", diskDest, d.Size, d.Format)
-				}
-			}
-		}
-	}
-
-	// Provision per-machine UEFI NVRAM variables file if missing
-	if cfg.Firmware.Type == "uefi" && cfg.Firmware.Vars != "" && cfg.Firmware.Vars != "none" && env.ShareDir != "" {
-		varsDest := cfg.Firmware.Vars
-		if !filepath.IsAbs(varsDest) {
-			varsDest = filepath.Join(targetDir, varsDest)
-		}
-		if _, err := os.Stat(varsDest); os.IsNotExist(err) {
-			candidates := []string{
-				filepath.Join(env.ShareDir, filepath.Base(varsDest)),
-				filepath.Join(env.ShareDir, "edk2-i386-vars.fd"),
-				filepath.Join(env.ShareDir, "edk2-x86_64-vars.fd"),
-				filepath.Join(env.ShareDir, "OVMF_VARS.fd"),
-			}
-			for _, src := range candidates {
-				if data, err := os.ReadFile(src); err == nil {
-					if writeErr := os.WriteFile(varsDest, data, 0644); writeErr == nil {
-						fmt.Printf("  NVRAM   : %s (from %s)\n", varsDest, filepath.Base(src))
-					}
-					break
-				}
-			}
-		}
-	}
 }
 
 func handleList() {
