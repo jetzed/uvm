@@ -91,5 +91,19 @@ func ValidateVMConfig(cfg *VMConfig) error {
 		return fmt.Errorf("invalid QMP port %d (must be 0 or 1-65535)", cfg.QMP.Port)
 	}
 
+	validIface := map[string]bool{
+		"":       true,
+		"virtio": true,
+		"nvme":   true,
+		"ide":    true,
+		"scsi":   true,
+		"sd":     true,
+	}
+	for _, d := range cfg.Storage.Disks {
+		if !validIface[d.Interface] {
+			return fmt.Errorf("unsupported disk interface '%s' for %s (supported: virtio, nvme, ide, scsi)", d.Interface, d.Path)
+		}
+	}
+
 	return nil
 }
