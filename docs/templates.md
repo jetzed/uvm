@@ -8,42 +8,54 @@ Templates are **never compiled into the Go binary** (except for one embedded min
 
 ---
 
-## 2. Embedded Minimal Fallback Sample (`sample-minimal.yaml`)
+## 2. Embedded Sample Template (`sample.yaml`)
 
-Built directly into the Go binary using `//go:embed sample-minimal.yaml`. Provides guaranteed offline initialization with universal compatibility:
+Built directly into the Go binary using `//go:embed sample.yaml` and used by `uvm create` / `uvm init` with automated QMP port allocation (`44000-44799`). See [`pkg/template/sample.yaml`](../pkg/template/sample.yaml) for the full documented default profile.
 
 ```yaml
 version: "1"
-name: "minimal-vm"
-os: "other"
+name: "sample-vm"
+os: "linux"
+
+machine:
+  arch: "x86_64"
+  chipset: "q35"
 
 runtime:
-  flavor: "system"
-  version: "default"
+  flavor: "winq-emu"
+  version: "alpha10"
 
 hardware:
   cpu:
-    cores: 2
-    model: "qemu64"
+    cores: 4
+    sockets: 1
+    threads: 1
+    model: "host"
   memory:
-    size: "2G"
-    balloon: false
+    size: "8G"
+    balloon: true
+    free_page_reporting: true
 
 acceleration:
-  mode: "tcg"
+  mode: "raw-native"
+  backend: "auto"
 
 graphics:
-  mode: "vga"
+  mode: "venus-3d"
+  host_memory: "4G"
   display: "sdl"
+  gl: true
 
 storage:
   disks:
-    - path: "disk.qcow2"
-      size: "20G"
-      format: "qcow2"
+    - path: "disk.raw"
+      size: "60G"
+      format: "raw"
+      cache: "writeback"
+      aio: "threads"
 
 firmware:
-  type: "bios"
+  type: "uefi"
 
 network:
   mode: "nat-portfwd"
@@ -53,16 +65,26 @@ network:
       protocol: "tcp"
 
 peripherals:
-  audio: "none"
-  pointer: "tablet"
-  keyboard: "usb"
+  audio: "virtio"
+  pointer: "tablet-pinch"
+  keyboard: "virtio"
+  rng: true
+
+qmp:
+  host: "127.0.0.1"
+  port: 44000
+
+logging:
+  enabled: false
+  qemu_log: "qemu.log"
+  serial_log: "serial0.log"
 ```
 
 ---
 
-## 3. Remote Catalog Manifest (`index.json`)
+## 3. Planned Remote Catalog Manifest (`index.json`)
 
-The remote template registry endpoint exposes a simple manifest:
+_(Future Roadmap — planned remote registry manifest format)_:
 
 ```json
 {
@@ -157,11 +179,13 @@ peripherals:
   pointer: "tablet-pinch"
   keyboard: "virtio"
   rng: true
-  serial_log: "serial.log"
 
-extra_args:
-  - "-global"
-  - "ICH9-LPC.disable_s3=1"
-  - "-global"
-  - "ICH9-LPC.disable_s4=1"
+qmp:
+  host: "127.0.0.1"
+  port: 44000
+
+logging:
+  enabled: true
+  qemu_log: "qemu.log"
+  serial_log: "serial0.log"
 ```

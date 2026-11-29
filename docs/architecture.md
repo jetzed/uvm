@@ -26,10 +26,10 @@ UVM (**Unified Virtual Machine Manager**) is engineered around the core Unix phi
          |                                                       |
 +--------v-------------------------------+       +---------------v----------------+
 |       MACHINE INSTANCE (Pure Data)     |       |     REMOTE TEMPLATE CATALOG    |
-| - `vm.yaml` (Declarative definition)   |       | - `omarchy-venus3d.yaml`       |
-| - `disk.raw` (Virtual disk image)      |       | - `windows11-safe-whpx.yaml`   |
-| - `edk2-vars.fd` (NVRAM boot state)    |       | - `ubuntu-headless.yaml`       |
-| - `serial.log` (Guest console output)  |       | - (Community Presets via Git)  |
+| - `vm.yaml` (Declarative definition)   |       | - (Reusable YAML configs)      |
+| - `disk.raw` (Virtual disk image)      |       |                                |
+| - `edk2-vars.fd` (NVRAM boot state)    |       |                                |
+| - `qemu.log` / `serial0.log` (Opt-in)  |       |                                |
 |                                        |       |                                |
 | (ZERO temporary lock or PID files)     |       |                                |
 +----------------------------------------+       +--------------------------------+
@@ -62,23 +62,15 @@ UVM strictly adheres to OS filesystem specifications (Windows Known Folders & Li
   - `vm.yaml`: Declarative VM specification.
   - `disk.raw` / `disk.qcow2`: Virtual disk image.
   - `edk2-i386-vars.fd`: NVRAM boot variables (540 KB).
-  - `serial.log`: Guest console output log.
+  - `qemu.log` / `serial0.log`: Optional hypervisor and guest serial logs (opt-in via `logging.enabled`).
 - **Runtimes (`%LOCALAPPDATA%\uvm\runtimes\<flavor>-<version>\`):**
   - Isolated emulator binaries (`bin/qemu-system-x86_64.exe`, `bin/qemu-system-x86_64w.exe`, `bin/qemu-img.exe`, read-only `edk2-x86_64-code.fd`, and DLLs).
-- **Template Cache (`%LOCALAPPDATA%\uvm\templates\`):**
-  - Downloaded YAML templates.
-- **ISO Cache (`%LOCALAPPDATA%\uvm\cache\iso\`):**
-  - Bootable installation ISOs.
-- **Global Config (`%APPDATA%\uvm\config.yaml`):**
-  - User-wide preferences, custom path overrides, and registry endpoints.
 
 ### Linux / macOS Hierarchy
 
 - **Machines:** `$XDG_DATA_HOME/uvm/machines/<name>/` (default: `~/.local/share/uvm/machines/<name>/`)
 - **Runtimes:** `$XDG_DATA_HOME/uvm/runtimes/<flavor>-<version>/`
-- **Template Cache:** `$XDG_DATA_HOME/uvm/templates/`
-- **ISO Cache:** `$XDG_CACHE_HOME/uvm/iso/` (default: `~/.cache/uvm/iso/`)
-- **Global Config:** `$XDG_CONFIG_HOME/uvm/config.yaml` (default: `~/.config/uvm/config.yaml`)
+- **CLI Binary:** `$XDG_BIN_HOME/uvm` (default: `~/.local/bin/uvm`)
 
 ---
 
@@ -88,29 +80,35 @@ The Go codebase is organized under `pkg/`:
 
 ```text
 pkg/
-├── config/             # YAML parser, validator, and schema definition
+├── config/             # YAML parser, RFC 1123 validator, and schema types
 │   ├── types.go        # Go structs with YAML tags
-│   └── loader.go       # File resolution (local dir vs centralized store)
+│   ├── loader.go       # Config loading, defaults, and OS standard paths
+│   └── validator.go    # Identifier, CPU topology, accel, and port validation
 │
 ├── compiler/           # Declarative Spec -> QEMU CLI Flag Translation
-│   ├── compiler.go     # Master argument assembler (pure function)
-│   ├── accel.go        # WHPX / KVM / TCG translation
+│   ├── compiler.go     # Master argument assembler
+│   ├── accel.go        # Platform-aware WHPX / KVM / HVF / TCG translation
 │   ├── display.go      # Venus 3D / VirGL / VirtIO-2D / VGA / Headless
-│   ├── audio.go        # VirtIO Sound / Intel HDA / Duplex
-│   ├── network.go      # Port forwarding syntax builder, TAP, NAT
-│   ├── storage.go      # VirtIO drives, discard/unmap, cache modes, UEFI pflash
-│   └── peripherals.go  # VirtIO pinch/tablet, keyboard, ballooning, 9p share
+│   ├── audio.go        # VirtIO Sound / Intel HDA / AC97 with backend controls
+│   ├── network.go      # Port forwarding syntax builder, TAP, NAT, NIC model
+│   ├── storage.go      # Drives, interfaces, discard, formats, UEFI pflash
+│   └── peripherals.go  # Tablet/pinch, keyboard, ballooning, 9p share, serial
 │
 ├── supervisor/         # Process lifecycle and QMP control
-│   ├── launcher.go     # Process execution (Sync CLI vs Detached w.exe)
-│   └── qmp.go          # QEMU Monitor Protocol client (query-status, system_powerdown)
+│   ├── launcher.go     # Process execution (Sync CLI vs Detached GUI) & opt-in log
+│   ├── qmp.go          # QEMU Monitor Protocol client (query-status, system_powerdown)
+│   └── banner.go       # Hardware summary terminal banner
 │
-├── runtime/            # Runtime management
-│   ├── resolver.go     # Locating requested runtime binary & shared firmware
-│   └── installer.go    # HTTP download, SHA-256 verification, zip extraction
+├── runtime/            # Runtime & QMP port allocation
+│   └── resolver.go     # Locating QEMU/qemu-img, firmware dir, free QMP ports
 │
-└── template/           # Template catalog & scaffolding
-    ├── embedded.go     # Embedded minimal sample fallback (go:embed)
-    ├── catalog.go      # Remote catalog client (HTTP GET index.json)
-    └── scaffolder.go   # Scaffolding new VM directories from template
+├── doctor/             # Host hypervisor pre-flight checks
+│   └── doctor.go       # WHPX (Windows), /dev/kvm (Linux), HVF (macOS)
+│
+├── template/           # Embedded VM configuration template
+│   ├── embedded.go     # go:embed sample.yaml
+│   └── sample.yaml     # Documented starter template
+│
+└── version/            # SemVer release & build metadata
+    └── version.go      # Version, GitCommit, BuildDate reflection
 ```

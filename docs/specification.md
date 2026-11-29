@@ -6,20 +6,32 @@ Every machine directory contains a `vm.yaml`. Below is the complete specificatio
 
 ```yaml
 version: "1"
-name: "my-workstation"
+name: "my-workstation"    # RFC 1123 identifier (letters, numbers, -, _)
+process_name: ""        # Optional OS process name (-name ...,process=<name>)
 os: "linux"             # "linux" | "windows" | "other"
+
+# Platform board & boot behavior overrides
+machine:
+  arch: "x86_64"        # QEMU system target ("x86_64", "aarch64")
+  chipset: "q35"        # Machine board chipset ("q35", "pc", "virt")
+  rtc_base: "utc"       # "utc" | "localtime" (auto from OS if omitted)
+  boot_menu: true       # Firmware boot selection menu (-boot menu=on)
+  no_reboot: true       # Terminate cleanly instead of looping (-no-reboot)
+  disable_sleep: true   # Disable ACPI S3/S4 states on q35
 
 # Runtime specification
 runtime:
-  flavor: "winq-emu"    # "winq-emu" | "qemu" | "custom"
-  version: "alpha10"    # Version tag or "system"
+  flavor: "winq-emu"    # "winq-emu" | "qemu" | "system"
+  version: "alpha10"    # Runtime folder tag
   executable: ""        # Optional explicit binary override
 
 # Hardware compute
 hardware:
   cpu:
     cores: 4
-    model: "host"       # "host" or CPU feature string
+    sockets: 1
+    threads: 1
+    model: "host"       # "host" or explicit QEMU CPU model
   memory:
     size: "12G"
     balloon: true       # virtio-balloon-pci
@@ -28,22 +40,28 @@ hardware:
 # Virtualization accelerator
 acceleration:
   mode: "raw-native"    # "raw-native" | "hyperv-safe" | "hyperv-perf" | "tcg"
+  backend: "auto"       # "auto" (whpx/kvm/hvf per host OS) | "whpx" | "kvm" | "hvf" | "tcg"
+  kernel_irqchip: ""    # Optional override: "on" | "off" | "split"
+  cpu_flags: []         # Optional explicit CPU feature flags override
 
 # Graphics & display
 graphics:
   mode: "venus-3d"      # "venus-3d" | "virgl-3d" | "virtio-2d" | "vga" | "headless"
-  host_memory: "6G"     # Vulkan blob hostmem allocation (for venus-3d)
-  display: "sdl"        # "sdl" | "none"
-  gl: true              # Hardware OpenGL/Vulkan display backend
+  host_memory: "4G"     # Vulkan blob hostmem allocation (power of 2, for venus-3d)
+  display: "sdl"        # Display backend: "sdl" | "gtk" | "vnc" | "none"
+  gl: true              # Enable OpenGL/Vulkan display pipeline
 
 # Storage configuration
 storage:
   disks:
     - path: "arch.raw"
-      size: "60G"       # Used if disk is created automatically
+      size: "60G"       # Used by qemu-img on init/create
       format: "raw"     # "raw" | "qcow2" | "vhdx" | "vmdk"
+      interface: "virtio" # "virtio" | "nvme" | "scsi" | "ide"
       cache: "writeback"# "writeback" | "none" | "writethrough" | "unsafe"
       aio: "threads"    # "threads" | "native"
+      discard: "unmap"  # "unmap" | "ignore" | "none"
+  isos: []
 
 # Firmware
 firmware:
@@ -54,6 +72,7 @@ firmware:
 # Network configuration
 network:
   mode: "nat-portfwd"   # "nat" | "nat-portfwd" | "isolated" | "tap" | "hyperv-switch" | "none"
+  model: "virtio-net-pci" # Virtual NIC model (e.g. "virtio-net-pci", "e1000")
   ports:
     - host: 2223
       guest: 22
@@ -67,16 +86,25 @@ network:
 # Peripherals & host integration
 peripherals:
   audio: "virtio"       # "virtio" | "intel-hda" | "ac97" | "none"
+  audio_backend: "sdl"  # "sdl" | "pa" | "pipewire" | "coreaudio" | "dsound"
+  audio_rate: 48000     # Audio sample rate in Hz
   enable_mic: false     # Full duplex vs privacy mode (in.voices=0)
   pointer: "tablet-pinch"# "tablet-pinch" | "tablet" | "ps2" | "none"
   keyboard: "virtio"    # "virtio" | "usb" | "ps2" | "none"
   shared_folder:
     host_path: ""       # Path on host to share via 9p
     tag: "usbshare"     # Mount tag for guest (/mnt/<tag>)
+    security_model: "mapped-xattr" # "mapped-xattr" | "mapped-file" | "none"
   webcam:
     enabled: false
     usb_id: ""          # "vendor:product" or empty for first USB camera
   rng: true             # virtio-rng-pci
+
+# QEMU Monitor Protocol (Stateless lifecycle control for stop/status)
+qmp:
+  host: "127.0.0.1"     # Loopback bind host
+  port: 44000           # TCP port (auto-allocated from 44000-44799 on init/create; 0 = dynamic)
+  socket: ""            # Optional UNIX socket path (overrides host/port)
 
 # Logging Policies (Opt-in: default disabled, zero files written unless enabled)
 logging:
@@ -90,55 +118,32 @@ extra_args: []
 
 ---
 
-## 2. Global Configuration Schema (`config.yaml`)
-
-Stored in `%APPDATA%\uvm\config.yaml` (Windows) or `~/.config/uvm/config.yaml` (Linux):
-
-```yaml
-version: "1"
-default_runtime: "winq-emu-alpha10"
-log_level: "info" # "debug" | "info" | "warn" | "error"
-
-# Path overrides (Leave empty for OS standard defaults)
-paths:
-  machines: "" # Overrides %LOCALAPPDATA%\uvm\machines
-  runtimes: "" # Overrides %LOCALAPPDATA%\uvm\runtimes
-  cache: "" # Overrides %LOCALAPPDATA%\uvm\cache
-
-# Remote Registries
-registries:
-  templates: "https://raw.githubusercontent.com/omarchy/uvm-templates/main/index.json"
-  runtimes: "https://raw.githubusercontent.com/omarchy/uvm-runtimes/main/manifest.json"
-```
-
----
-
-## 3. Command Line Interface (CLI) Specification
+## 2. Command Line Interface (CLI) Specification
 
 ```text
 uvm [command] [flags]
 
 COMMANDS:
-  init <name>         Initialize a new VM directory from a template
-  start [name]        Boot a virtual machine (defaults to current dir)
-  stop <name>         Gracefully stop a running VM via QMP ACPI signal
-  status [name]       Query live status via QMP socket (running, paused, memory)
+  init, create <name>   Initialize a VM directory from template (allocates free QMP port)
+  start [name]          Boot a virtual machine (defaults to current dir)
+  stop <name>           Gracefully stop a running VM via per-machine QMP socket
+  status [name]         Query live status via per-machine QMP socket
   logs <name> [--serial] View hypervisor log (qemu.log) or guest serial console (serial0.log)
-  list                List all known machines and active states
-  doctor              Verify host hypervisor capabilities (WHPX / KVM)
-  runtime             Manage portable emulator runtimes
-    list              List installed and remote runtimes
-    install <target>  Download and verify a runtime
-  template            Manage machine templates
-    list              Browse available templates from registry
-    show <name>       Display details of a template
-  setup               Self-install UVM to user bin and configure PATH
+  list                  List all registered machines in standard store
+  doctor                Verify host hypervisor capabilities (WHPX / KVM / HVF)
+  setup                 Install UVM binary to user bin directory
+  version               Show UVM version information
 
-FLAGS:
-  -c, --config <file> Custom path to vm.yaml
-  -g, --gui           Launch in silent windowless GUI mode (w.exe)
-  -d, --debug         Enable verbose QEMU tracing and output debug log
-      --dry-run       Assemble and print QEMU command without executing
-  -v, --version       Show UVM version
-  -h, --help          Show help information
+FLAGS (for 'start'):
+  -c, --config <file>   Custom path to vm.yaml
+  -g, --gui             Launch in silent windowless GUI mode (w.exe)
+      --dry-run         Assemble and print QEMU command without executing
+
+FLAGS (for 'init' / 'create'):
+  -f, --force           Overwrite existing vm.yaml
+      --qmp-port <port> Explicit QMP port (0 = auto-allocate from 44000-44799)
+
+GLOBAL FLAGS:
+  -v, --version         Show UVM version
+  -h, --help            Show help information
 ```

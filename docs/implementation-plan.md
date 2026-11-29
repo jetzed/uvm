@@ -29,23 +29,20 @@ uvm/
 │   │   └── banner.go               # Hardware summary terminal banner
 │   │
 │   ├── runtime/
-│   │   ├── resolver.go             # Finding runtime binary & shared firmware
-│   │   ├── downloader.go           # HTTP streaming download with progress bar
-│   │   └── unpacker.go             # Zip extractor & SHA-256 verifier
+│   │   └── resolver.go             # Finding runtime binary, firmware, free QMP ports
 │   │
 │   ├── template/
-│   │   ├── embedded.go             # go:embed sample-minimal.yaml
-│   │   ├── catalog.go              # Remote catalog client (HTTP GET index.json)
-│   │   └── scaffolder.go           # Interpolating & writing new vm.yaml
+│   │   ├── embedded.go             # go:embed sample.yaml
+│   │   └── sample.yaml             # Embedded documented starter template
 │   │
-│   └── doctor/
-│       ├── doctor_windows.go       # Check WHPX feature, Hyper-V status
-│       └── doctor_linux.go         # Check /dev/kvm permissions
-│
-├── embedded/
-│   └── sample-minimal.yaml         # Embedded offline sample template
+│   ├── doctor/
+│   │   └── doctor.go               # Host hypervisor checks (WHPX / KVM / HVF)
+│   │
+│   └── version/
+│       └── version.go              # SemVer version & ldflags metadata
 │
 ├── docs/                           # Complete architectural and spec documentation
+├── CHANGELOG.md
 ├── go.mod
 ├── go.sum
 └── README.md
@@ -57,23 +54,23 @@ uvm/
 
 ### Phase 1: Core Compiler & Spec
 
-- [ ] Initialize `go.mod` (`module github.com/omarchy/uvm` or `module uvm`).
-- [ ] Implement `pkg/config/types.go` mapping `vm.yaml` schema.
-- [ ] Implement `pkg/compiler/` converting `vm.yaml` to verified QEMU arguments.
-- [ ] Add unit tests verifying exact argument parity with `qemu-flag-compiler-spec.md`.
+- [x] Initialize `go.mod` (`module uvm`).
+- [x] Implement `pkg/config/` mapping `vm.yaml` schema with RFC 1123 validation.
+- [x] Implement `pkg/compiler/` with config-driven flags and cross-platform acceleration.
+- [x] Add unit tests verifying exact argument parity with `qemu-flag-compiler-spec.md`.
 
 ### Phase 2: Supervisor & QMP
 
-- [ ] Implement `pkg/supervisor/qmp.go` for socket communication (`query-status`, `system_powerdown`).
-- [ ] Implement `pkg/runtime/resolver.go` targeting `%LOCALAPPDATA%\uvm\runtimes\`.
-- [ ] Implement `pkg/supervisor/launcher.go` for interactive and windowless (`w.exe`) execution.
+- [x] Implement `pkg/supervisor/qmp.go` for TCP and Unix socket communication (`query-status`, `system_powerdown`).
+- [x] Implement `pkg/runtime/resolver.go` targeting isolated user runtimes and allocating free QMP ports (`44000-44799`).
+- [x] Implement `pkg/supervisor/launcher.go` for interactive CLI and detached windowless (`w.exe`) execution with opt-in logging.
 
 ### Phase 3: Process Execution & CLI
 
-- [ ] Implement `cmd/uvm/main.go` with `start`, `stop`, `status`, `logs`, `init`, `doctor` commands.
-- [ ] Add `uvm setup` to register user bin and PATH.
+- [x] Implement `cmd/uvm/main.go` with `start`, `stop`, `status`, `logs`, `init`/`create`, `list`, `doctor`, and `version`.
+- [x] Implement cross-platform `uvm setup` to install UVM into user bin directories.
 
-### Phase 4: Template Catalog
+### Phase 4: Template & Future Extensions
 
-- [ ] Embed `embedded/sample-minimal.yaml`.
-- [ ] Implement `uvm template list` and `uvm init <name> --template <template>`.
+- [x] Embed `pkg/template/sample.yaml` with `uvm create` / `uvm init` provisioning.
+- [ ] Add remote template catalog downloader (`uvm template list`) and portable runtime installer (`uvm runtime install`).

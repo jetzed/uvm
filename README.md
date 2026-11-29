@@ -10,8 +10,8 @@
 
 ## 🌟 Highlights
 
-- **Multi-Runtime Orchestration:** Seamlessly switch between upstream QEMU, specialized forks (such as **WinQ-EMU** with Vulkan Venus 3D passthrough), and native hypervisors (WHPX / Hyper-V on Windows, KVM on Linux).
-- **Zero-Install & Self-Bootstrapping:** Single portable binary (`uvm` / `uvm.exe`). Automatically downloads, verifies (SHA-256), and isolates custom runtimes into user data directories.
+- **Multi-Runtime Orchestration:** Seamlessly switch between upstream QEMU, specialized forks (such as **WinQ-EMU** with Vulkan Venus 3D passthrough), and native hypervisors (`whpx` on Windows, `kvm` on Linux, `hvf` on macOS) via `acceleration.backend`.
+- **Portable & Zero-Install CLI:** Single self-contained binary (`uvm` / `uvm.exe`) that resolves isolated user-space runtimes or system QEMU from `PATH`.
 - **Pure Stateless Bundles (Zero State Garbage):** Eliminates artificial lock files (`.lock`) and PID files (`.pid`). Machine directories stay 100% clean, persistent, and crash-proof.
 - **Native Block-Layer Concurrency:** Trusts QEMU's native kernel-level image locking (`file.locking=on`) to prevent split-brain disk corruption while enabling concurrent multi-VM execution.
 - **Stateless Control via QMP:** Integrates QEMU Monitor Protocol for clean ACPI powerdown (`uvm stop`) and real-time status inspection (`uvm status`) without OS process table guessing.
@@ -33,42 +33,44 @@ UVM strictly follows OS standard filesystem conventions:
 | :---------------- | :------------------------------------------------ | :------------------------------------------------ |
 | **Runtimes**      | `%LOCALAPPDATA%\uvm\runtimes\<flavor>-<version>\` | `~/.local/share/uvm/runtimes/<flavor>-<version>/` |
 | **Machines**      | `%LOCALAPPDATA%\uvm\machines\<vm-name>\`          | `~/.local/share/uvm/machines/<vm-name>/`          |
-| **ISO Cache**     | `%LOCALAPPDATA%\uvm\cache\iso\`                   | `~/.cache/uvm/iso/`                               |
-| **Global Config** | `%APPDATA%\uvm\config.yaml`                       | `~/.config/uvm/config.yaml`                       |
+| **Binary Install**| `%LOCALAPPDATA%\uvm\bin\`                        | `~/.local/bin/` (or `$XDG_BIN_HOME`)              |
 
 ---
 
 ## 🚀 Quick Start
 
-### 1. Self-Installation (Optional)
+### 1. Self-Installation & Environment Check
 
 ```bash
-# Windows
+# Install CLI binary into user bin directory
 uvm setup
 
-# Linux / macOS
-uvm setup
+# Verify host hypervisor capabilities (WHPX / KVM / HVF)
+uvm doctor
 ```
 
-### 2. Initialize a New Machine
+### 2. Create a New Machine
 
 ```bash
-uvm init my-arch --template omarchy-venus3d --disk 60G
+# Generates vm.yaml from sample.yaml with a free QMP port (44000-44799),
+# plus initial disk and UEFI NVRAM when an emulator runtime is available
+uvm create my-arch
+# (Alias: uvm init my-arch)
 ```
 
 ### 3. Start, Stop & Monitor
 
 ```bash
-# Start VM
+# Start VM (use --dry-run to inspect the compiled QEMU command)
 uvm start my-arch
 
-# Query real-time status via QMP
+# Query real-time status via per-machine QMP config
 uvm status my-arch
 
 # Graceful ACPI shutdown via QMP
 uvm stop my-arch
 
-# View hypervisor logs (qemu.log)
+# View hypervisor logs (when logging.enabled: true in vm.yaml)
 uvm logs my-arch
 
 # View guest serial console stream (serial0.log)
