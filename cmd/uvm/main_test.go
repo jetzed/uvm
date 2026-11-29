@@ -51,36 +51,26 @@ func TestParseCreateArgs(t *testing.T) {
 	opts, err := parseCreateArgs([]string{
 		"--os", "windows",
 		"win11-dev",
-		"--ram", "8G",
-		"--cores", "6",
-		"--disk-size", "80G",
-		"--disk-format", "raw",
-		"--iso", "Win11.iso",
-		"--virtio-iso", "virtio-win.iso",
-		"--host", "darwin/arm64",
-		"--headless",
-		"--qmp-port", "44120",
 		"-f",
-		"-i",
 	})
 	if err != nil {
 		t.Fatalf("parseCreateArgs failed: %v", err)
 	}
 
-	if opts.Name != "win11-dev" || opts.Profile != "windows" {
-		t.Errorf("expected win11-dev/windows, got %s/%s", opts.Name, opts.Profile)
+	if opts.Name != "win11-dev" || opts.Profile != "windows" || !opts.Force {
+		t.Errorf("unexpected parsed options: %+v", opts)
 	}
-	if opts.Memory != "8G" || opts.Cores != 6 || opts.DiskSize != "80G" || opts.DiskFormat != "raw" {
-		t.Errorf("unexpected compute/disk options: %+v", opts)
-	}
-	if opts.ISO != "Win11.iso" || opts.VirtioISO != "virtio-win.iso" {
-		t.Errorf("unexpected ISO options: %s / %s", opts.ISO, opts.VirtioISO)
-	}
-	if opts.HostOS != "darwin" || opts.HostArch != "arm64" {
-		t.Errorf("expected darwin/arm64, got %s/%s", opts.HostOS, opts.HostArch)
-	}
-	if !opts.Headless || !opts.Force || !opts.Interactive || opts.QMPPort != 44120 {
-		t.Errorf("expected headless/force/interactive/44120, got %+v", opts)
+
+	for _, removed := range [][]string{
+		{"box", "--ram", "8G"},
+		{"box", "--cores", "4"},
+		{"box", "--disk-size", "80G"},
+		{"box", "--headless"},
+		{"box", "--qmp-port", "44120"},
+	} {
+		if _, err := parseCreateArgs(removed); err == nil {
+			t.Errorf("expected removed CLI flag %v to be rejected", removed)
+		}
 	}
 }
 

@@ -48,8 +48,8 @@ func main() {
 	case "logs":
 		handleLogs(os.Args[2:])
 
-	case "init", "create":
-		handleInit(os.Args[2:])
+	case "create":
+		handleCreate(os.Args[2:])
 
 	case "list":
 		handleList()
@@ -77,7 +77,7 @@ COMMANDS:
   stop <name>          Gracefully shutdown a running VM via QMP ACPI signal
   status [name]        Inspect live runtime status over QMP
   logs <name>          Display hypervisor or guest serial logs (--serial)
-  create, init [name]  Create a new VM configuration (runs wizard if omitted)
+  create [name]        Create a new VM configuration (runs wizard if omitted)
   list                 List registered machines in standard storage
   doctor               Validate host hypervisor and runtime availability
   setup                Self-install UVM binary to user bin and register PATH
@@ -88,17 +88,8 @@ FLAGS (for 'start'):
       --dry-run        Compile and print QEMU command arguments without launching
   -c, --config         Explicit path to vm.yaml
 
-FLAGS (for 'create' / 'init'):
-      --os <profile>   Guest profile: linux (default), linux-server, windows
-      --cores <n>      Virtual CPU core count (defaults to profile minimum)
-      --memory <size>  Guest RAM allocation, e.g. 4G, 8G (--ram alias)
-      --disk-size <s>  Primary virtual disk capacity, e.g. 40G, 64G
-      --disk-format f  Disk container format: qcow2 (default) or raw
-      --iso <path>     Primary installer ISO image path
-      --virtio-iso p   Secondary VirtIO driver ISO (enables VirtIO on Windows)
-      --host <os[/a]>  Target host preset: windows, linux, darwin, darwin/arm64
-      --headless       Configure headless display (display: none, audio: false)
-  -i, --interactive    Launch interactive setup wizard
+FLAGS (for 'create'):
+      --os <profile>   Guest profile: linux (default) or windows
   -f, --force          Overwrite existing vm.yaml
 `, version.Version)
 }
@@ -420,69 +411,32 @@ func handleLogs(args []string) {
 
 type createCLIOptions struct {
 	template.CreateOptions
-	Force       bool
-	Interactive bool
+	Force bool
 }
 
 func parseCreateArgs(args []string) (createCLIOptions, error) {
 	var opts createCLIOptions
 	fs := flag.NewFlagSet("create", flag.ContinueOnError)
+	fs.SetOutput(io.Discard)
 
 	fs.BoolVar(&opts.Force, "force", false, "Overwrite existing vm.yaml if machine already exists")
 	fs.BoolVar(&opts.Force, "f", false, "Overwrite existing vm.yaml (shorthand)")
-	fs.BoolVar(&opts.Interactive, "interactive", false, "Run interactive setup wizard")
-	fs.BoolVar(&opts.Interactive, "i", false, "Run interactive setup wizard (shorthand)")
-	fs.IntVar(&opts.QMPPort, "qmp-port", 0, "Explicit QMP port (0 = auto-allocate from 44000-44799)")
-	fs.StringVar(&opts.Profile, "os", "linux", "Guest profile: linux, linux-server, windows")
-	fs.IntVar(&opts.Cores, "cores", 0, "Virtual CPU core count (0 = profile safe minimum)")
-	fs.StringVar(&opts.Memory, "memory", "", "Guest RAM size (e.g. 4G, 8G)")
-	fs.StringVar(&opts.Memory, "ram", "", "Alias for --memory")
-	fs.StringVar(&opts.DiskSize, "disk-size", "", "Primary disk size (e.g. 40G, 64G)")
-	fs.StringVar(&opts.DiskFormat, "disk-format", "qcow2", "Primary disk format (qcow2 or raw)")
-	fs.StringVar(&opts.ISO, "iso", "", "Primary installer ISO path")
-	fs.StringVar(&opts.VirtioISO, "virtio-iso", "", "VirtIO driver ISO path (enables VirtIO on Windows)")
-	var hostSpec string
-	fs.StringVar(&hostSpec, "host", "", "Target host OS preset (windows, linux, darwin, darwin/arm64)")
-	fs.BoolVar(&opts.Headless, "headless", false, "Configure headless display and disable audio")
+	fs.StringVar(&opts.Profile, "os", "linux", "Guest profile: linux or windows")
 
 	valueFlags := map[string]bool{
-		"--qmp-port":    true,
-		"-qmp-port":     true,
-		"--os":          true,
-		"-os":           true,
-		"--cores":       true,
-		"-cores":        true,
-		"--memory":      true,
-		"-memory":       true,
-		"--ram":         true,
-		"-ram":          true,
-		"--disk-size":   true,
-		"-disk-size":    true,
-		"--disk-format": true,
-		"-disk-format":  true,
-		"--iso":         true,
-		"-iso":          true,
-		"--virtio-iso":  true,
-		"-virtio-iso":   true,
-		"--host":        true,
-		"-host":         true,
+		"--os": true,
+		"-os":  true,
 	}
 
 	name, flagArgs := separatePositionalAndFlags(args, valueFlags)
 	if err := fs.Parse(flagArgs); err != nil {
 		return opts, err
 	}
-
-	opts.Name = name
-	if hostSpec != "" {
-		if parts := strings.SplitN(hostSpec, "/", 2); len(parts) == 2 {
-			opts.HostOS = strings.TrimSpace(parts[0])
-			opts.HostArch = strings.TrimSpace(parts[1])
-		} else {
-			opts.HostOS = strings.TrimSpace(hostSpec)
-		}
+	if fs.NArg() > 0 {
+		return opts, fmt.Errorf("unexpected argument %q (customize specs inside vm.yaml or run 'uvm create' for the wizard)", fs.Arg(0))
 	}
 
+	opts.Name = name
 	return opts, nil
 }
 
@@ -597,17 +551,18 @@ func printCreateSummary(cfg *config.VMConfig, profile, hostOS, hostArch, targetD
 	fmt.Printf("  3. Boot & create disk image: uvm start %s\n", cfg.Name)
 }
 
-func handleInit(args []string) {
+func handleCreate(args []string) {
 	opts, err := parseCreateArgs(args)
 	if err != nil {
 		if err == flag.ErrHelp {
+			printHelp()
 			os.Exit(0)
 		}
 		fmt.Printf("[ERROR] %v\n", err)
 		os.Exit(1)
 	}
 
-	if opts.Name == "" || opts.Interactive {
+	if opts.Name == "" {
 		if err := runCreateWizard(&opts, os.Stdin, os.Stdout); err != nil {
 			fmt.Printf("[ERROR] %v\n", err)
 			os.Exit(1)
@@ -691,7 +646,7 @@ func handleList() {
 	}
 
 	if count == 0 {
-		fmt.Println("  (No machines configured yet. Run 'uvm init <name>' to create one).")
+		fmt.Println("  (No machines configured yet. Run 'uvm create' to create one).")
 	}
 }
 

@@ -20,7 +20,7 @@ func TestBuildVMConfigHostGuestMatrix(t *testing.T) {
 		{"darwin", "amd64", "hvf"},
 		{"darwin", "arm64", "hvf"},
 	}
-	profiles := []string{"linux", "linux-server", "windows"}
+	profiles := []string{"linux", "windows"}
 
 	for _, h := range hosts {
 		for _, prof := range profiles {
@@ -50,18 +50,22 @@ func TestBuildVMConfigHostGuestMatrix(t *testing.T) {
 					t.Errorf("[%s] expected accel backend %s, got %s", name, h.acc, cfg.Acceleration.Backend)
 				}
 
+				if cfg.Hardware.CPU.Cores != 2 || cfg.Hardware.Memory.Size != "4G" {
+					t.Errorf("[%s] expected sweet-spot 2 vCPU / 4G RAM, got %d / %s",
+						name, cfg.Hardware.CPU.Cores, cfg.Hardware.Memory.Size)
+				}
+				if cfg.Logging.Enabled {
+					t.Errorf("[%s] expected opt-in logging disabled by default", name)
+				}
+
 				switch prof {
 				case "linux":
-					if cfg.Hardware.CPU.Cores != 2 || cfg.Hardware.Memory.Size != "4G" || cfg.Storage.Disks[0].Size != "40G" {
-						t.Errorf("[%s] unexpected linux defaults: %+v", name, cfg)
-					}
-				case "linux-server":
-					if cfg.Hardware.CPU.Cores != 2 || cfg.Hardware.Memory.Size != "2G" || cfg.Storage.Disks[0].Size != "20G" || !cfg.Logging.Enabled {
-						t.Errorf("[%s] unexpected linux-server defaults: %+v", name, cfg)
+					if cfg.Storage.Disks[0].Size != "40G" || cfg.Storage.Disks[0].Format != "qcow2" {
+						t.Errorf("[%s] unexpected linux disk defaults: %+v", name, cfg.Storage.Disks[0])
 					}
 				case "windows":
-					if cfg.Hardware.CPU.Cores != 2 || cfg.Hardware.Memory.Size != "4G" || cfg.Storage.Disks[0].Size != "64G" {
-						t.Errorf("[%s] unexpected windows defaults: %+v", name, cfg)
+					if cfg.Storage.Disks[0].Size != "64G" || cfg.Storage.Disks[0].Format != "qcow2" {
+						t.Errorf("[%s] unexpected windows disk defaults: %+v", name, cfg.Storage.Disks[0])
 					}
 					if virtio == "" {
 						if cfg.Storage.Disks[0].Interface != "nvme" || cfg.Network.Model != "e1000e" {
@@ -108,8 +112,10 @@ func TestBuildVMConfigHostGuestMatrix(t *testing.T) {
 }
 
 func TestBuildVMConfigErrorsAndOverrides(t *testing.T) {
-	if _, err := BuildVMConfig(CreateOptions{Name: "bad-guest", Profile: "macos"}); err == nil {
-		t.Error("expected error for unsupported guest profile 'macos'")
+	for _, unsupported := range []string{"macos", "linux-server"} {
+		if _, err := BuildVMConfig(CreateOptions{Name: "bad-guest", Profile: unsupported}); err == nil {
+			t.Errorf("expected error for unsupported guest profile %q", unsupported)
+		}
 	}
 
 	if _, err := BuildVMConfig(CreateOptions{Name: "../bad", Profile: "linux"}); err == nil {
@@ -125,7 +131,6 @@ func TestBuildVMConfigErrorsAndOverrides(t *testing.T) {
 		Memory:     "16G",
 		DiskSize:   "120G",
 		DiskFormat: "raw",
-		Headless:   true,
 	})
 	if err != nil {
 		t.Fatalf("unexpected error: %v", err)
@@ -135,8 +140,5 @@ func TestBuildVMConfigErrorsAndOverrides(t *testing.T) {
 	}
 	if cfg.Storage.Disks[0].Format != "raw" || cfg.Storage.Disks[0].Path != "disk.raw" || cfg.Storage.Disks[0].Size != "120G" {
 		t.Errorf("unexpected custom disk config: %+v", cfg.Storage.Disks[0])
-	}
-	if cfg.Graphics.Mode != "headless" || cfg.Graphics.Display != "none" || cfg.Peripherals.Audio != "none" {
-		t.Errorf("expected headless graphics and disabled audio, got gfx=%+v audio=%s", cfg.Graphics, cfg.Peripherals.Audio)
 	}
 }

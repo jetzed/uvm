@@ -13,39 +13,32 @@ import (
 // CreateOptions captures user preferences when scaffolding a new VM configuration.
 type CreateOptions struct {
 	Name       string
-	Profile    string // "linux" | "linux-server" | "windows"
+	Profile    string // "linux" | "windows"
 	HostOS     string // "windows" | "linux" | "darwin" (defaults to host OS)
 	HostArch   string // "amd64" | "arm64" (defaults to host CPU arch)
-	Cores      int    // 0 uses safe profile minimum
-	Memory     string // empty uses safe profile minimum
-	DiskSize   string // empty uses safe profile minimum
+	Cores      int    // 0 uses sweet-spot default (2)
+	Memory     string // empty uses sweet-spot default ("4G")
+	DiskSize   string // empty uses profile default ("40G" linux, "64G" windows)
 	DiskFormat string // empty defaults to "qcow2"
 	ISO        string // optional primary installer ISO path
 	VirtioISO  string // optional VirtIO drivers ISO (unlocks VirtIO on Windows)
 	QMPHost    string // empty defaults to "127.0.0.1"
 	QMPPort    int    // 0 uses default 44000
-	Headless   bool   // forces headless display and disabled audio
 }
 
-type guestMinimums struct {
+type guestDefaults struct {
 	os       string
 	cores    int
 	memory   string
 	diskSize string
 }
 
-var profileDefaults = map[string]guestMinimums{
+var profileDefaults = map[string]guestDefaults{
 	"linux": {
 		os:       "linux",
 		cores:    2,
 		memory:   "4G",
 		diskSize: "40G",
-	},
-	"linux-server": {
-		os:       "linux",
-		cores:    2,
-		memory:   "2G",
-		diskSize: "20G",
 	},
 	"windows": {
 		os:       "windows",
@@ -57,7 +50,7 @@ var profileDefaults = map[string]guestMinimums{
 
 // SupportedProfiles lists the built-in guest OS profiles.
 func SupportedProfiles() []string {
-	return []string{"linux", "linux-server", "windows"}
+	return []string{"linux", "windows"}
 }
 
 // BuildVMConfig synthesizes a tuned, fully editable VMConfig from Host capabilities and Guest profile.
@@ -66,9 +59,9 @@ func BuildVMConfig(opts CreateOptions) (*config.VMConfig, error) {
 	if profile == "" {
 		profile = "linux"
 	}
-	mins, ok := profileDefaults[profile]
+	defs, ok := profileDefaults[profile]
 	if !ok {
-		return nil, fmt.Errorf("unsupported guest profile '%s' (supported: %s; note: macOS is supported as --host darwin)",
+		return nil, fmt.Errorf("unsupported guest profile '%s' (supported: %s)",
 			opts.Profile, strings.Join(SupportedProfiles(), ", "))
 	}
 
@@ -87,15 +80,15 @@ func BuildVMConfig(opts CreateOptions) (*config.VMConfig, error) {
 
 	cores := opts.Cores
 	if cores <= 0 {
-		cores = mins.cores
+		cores = defs.cores
 	}
 	mem := strings.TrimSpace(opts.Memory)
 	if mem == "" {
-		mem = mins.memory
+		mem = defs.memory
 	}
 	diskSize := strings.TrimSpace(opts.DiskSize)
 	if diskSize == "" {
-		diskSize = mins.diskSize
+		diskSize = defs.diskSize
 	}
 	diskFormat := strings.ToLower(strings.TrimSpace(opts.DiskFormat))
 	if diskFormat == "" {
@@ -126,7 +119,7 @@ func BuildVMConfig(opts CreateOptions) (*config.VMConfig, error) {
 	cfg := &config.VMConfig{
 		Version: "1",
 		Name:    opts.Name,
-		OS:      mins.os,
+		OS:      defs.os,
 		Machine: config.MachineConfig{
 			Arch:    "x86_64",
 			Chipset: "q35",
@@ -154,17 +147,8 @@ func BuildVMConfig(opts CreateOptions) (*config.VMConfig, error) {
 		},
 	}
 
-	applyGuestProfileDefaults(cfg, profile, diskPath, diskSize, diskFormat, isos, opts.VirtioISO != "", &glTrue, &glFalse)
+	applyGuestProfileDefaults(cfg, profile, diskPath, diskSize, diskFormat, isos, opts.VirtioISO != "")
 	tuneForHost(cfg, profile, hostOS, hostArch, opts.VirtioISO != "", &glTrue, &glFalse)
-
-	if opts.Headless {
-		cfg.Graphics.Mode = "headless"
-		cfg.Graphics.Display = "none"
-		cfg.Graphics.GL = &glFalse
-		cfg.Graphics.HostMemory = ""
-		cfg.Peripherals.Audio = "none"
-		cfg.Peripherals.Pointer = "none"
-	}
 
 	config.ApplyDefaults(cfg)
 	if err := config.ValidateVMConfig(cfg); err != nil {
@@ -174,7 +158,7 @@ func BuildVMConfig(opts CreateOptions) (*config.VMConfig, error) {
 	return cfg, nil
 }
 
-func applyGuestProfileDefaults(cfg *config.VMConfig, profile, diskPath, diskSize, diskFormat string, isos []string, hasVirtioISO bool, glTrue, glFalse *bool) {
+func applyGuestProfileDefaults(cfg *config.VMConfig, profile, diskPath, diskSize, diskFormat string, isos []string, hasVirtioISO bool) {
 	switch profile {
 	case "linux":
 		cfg.Machine.RTCBase = "utc"
@@ -203,43 +187,6 @@ func applyGuestProfileDefaults(cfg *config.VMConfig, profile, diskPath, diskSize
 			RNG:      true,
 		}
 
-	case "linux-server":
-		cfg.Machine.RTCBase = "utc"
-		cfg.Acceleration.Mode = "raw-native"
-		cfg.Graphics = config.GraphicsConfig{
-			Mode:    "headless",
-			Display: "none",
-			GL:      glFalse,
-		}
-		cfg.Storage = config.StorageConfig{
-			Disks: []config.DiskConfig{{
-				Path:      diskPath,
-				Size:      diskSize,
-				Format:    diskFormat,
-				Interface: "virtio",
-				Cache:     "writeback",
-				AIO:       "threads",
-				Discard:   "unmap",
-			}},
-			ISOs: isos,
-		}
-		cfg.Network = config.NetworkConfig{
-			Mode:  "nat-portfwd",
-			Model: "virtio-net-pci",
-			Ports: []config.PortConfig{{Host: 2222, Guest: 22, Protocol: "tcp"}},
-		}
-		cfg.Peripherals = config.PeripheralsConfig{
-			Audio:    "none",
-			Pointer:  "none",
-			Keyboard: "ps2",
-			RNG:      true,
-		}
-		cfg.Logging = config.LoggingConfig{
-			Enabled:   true,
-			QemuLog:   "qemu.log",
-			SerialLog: "serial0.log",
-		}
-
 	case "windows":
 		cfg.Machine.RTCBase = "localtime"
 		cfg.Acceleration.Mode = "hyperv-safe"
@@ -255,10 +202,11 @@ func applyGuestProfileDefaults(cfg *config.VMConfig, profile, diskPath, diskSize
 			gfxMode = "virtio-2d"
 		}
 
+		glFalse := false
 		cfg.Graphics = config.GraphicsConfig{
 			Mode:    gfxMode,
 			Display: "sdl",
-			GL:      glFalse,
+			GL:      &glFalse,
 		}
 		cfg.Storage = config.StorageConfig{
 			Disks: []config.DiskConfig{{
@@ -305,15 +253,14 @@ func tuneForHost(cfg *config.VMConfig, profile, hostOS, hostArch string, hasVirt
 		cfg.Runtime = config.RuntimeConfig{Flavor: "system", Version: "default"}
 		cfg.Acceleration.Backend = "kvm"
 		cfg.Peripherals.AudioBackend = "pa"
-		if profile != "linux-server" {
-			cfg.Graphics.Display = "gtk"
-		}
 		if profile == "linux" {
 			cfg.Graphics = config.GraphicsConfig{
 				Mode:    "virgl-3d",
 				Display: "gtk",
 				GL:      glTrue,
 			}
+		} else {
+			cfg.Graphics.Display = "gtk"
 		}
 
 	case "darwin":
@@ -331,16 +278,14 @@ func tuneForHost(cfg *config.VMConfig, profile, hostOS, hostArch string, hasVirt
 			}
 		}
 
-		if profile != "linux-server" {
-			gfxMode := "virtio-2d"
-			if profile == "windows" && !hasVirtioISO && hostArch != "arm64" {
-				gfxMode = "vga"
-			}
-			cfg.Graphics = config.GraphicsConfig{
-				Mode:    gfxMode,
-				Display: "cocoa",
-				GL:      glFalse,
-			}
+		gfxMode := "virtio-2d"
+		if profile == "windows" && !hasVirtioISO && hostArch != "arm64" {
+			gfxMode = "vga"
+		}
+		cfg.Graphics = config.GraphicsConfig{
+			Mode:    gfxMode,
+			Display: "cocoa",
+			GL:      glFalse,
 		}
 	}
 }
@@ -356,12 +301,13 @@ func RenderVMConfigYAML(cfg *config.VMConfig) (string, error) {
 	_ = enc.Close()
 
 	header := fmt.Sprintf(`# UVM Virtual Machine Configuration (Schema v%s)
-# Quick edits before first 'uvm start %s':
-#   - Increase RAM : hardware.memory.size (e.g. "8G", "16G")
-#   - Adjust vCPUs : hardware.cpu.cores
-#   - Resize Disk  : storage.disks[0].size (disk is auto-created on first start)
-#   - Enable Logs  : logging.enabled: true (writes qemu.log & serial0.log)
-#   - Boot ISO     : storage.isos
+# Quick edits before or after 'uvm start %s':
+#   - Increase RAM   : hardware.memory.size (e.g. "8G", "16G")
+#   - Adjust vCPUs   : hardware.cpu.cores
+#   - Resize Disk    : storage.disks[0].size (created lazily on first start)
+#   - Boot ISO(s)    : storage.isos
+#   - Headless / SSH : set graphics.mode: "headless" and peripherals.audio: "none"
+#   - Enable Logs    : set logging.enabled: true (writes qemu.log & serial0.log)
 
 `, cfg.Version, cfg.Name)
 
