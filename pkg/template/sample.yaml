@@ -14,15 +14,15 @@ runtime:
   flavor: "winq-emu" # "winq-emu" (portable with Venus 3D/WHPX) | "system" | "qemu"
   version: "alpha10"  # Runtime folder under %LOCALAPPDATA%\uvm\runtimes
 
-# Virtual Hardware Allocation
+# Virtual Hardware Allocation (Safe Linux defaults — raise RAM/CPU as needed)
 hardware:
   cpu:
-    cores: 4        # Number of virtual CPU cores
+    cores: 2        # Number of virtual CPU cores
     sockets: 1      # CPU sockets
     threads: 1      # Threads per core
     model: "host"   # CPU instruction profile: "host" (passthrough) | "qemu64"
   memory:
-    size: "8G"      # Total guest RAM (e.g. "4G", "8G", "16G")
+    size: "4G"      # Total guest RAM (e.g. "4G", "8G", "16G")
     balloon: true   # Dynamic memory ballooning via VirtIO
     free_page_reporting: true # Release unused guest memory back to host OS
 
@@ -35,15 +35,16 @@ acceleration:
 graphics:
   mode: "venus-3d"  # "venus-3d" (Vulkan 3D) | "virgl-3d" (OpenGL) | "virtio-2d" | "vga" | "headless"
   host_memory: "4G" # GPU shared buffer (must be power of 2: "2G", "4G", "8G")
-  display: "sdl"    # Display window backend: "sdl" | "none"
+  display: "sdl"    # Display window backend: "sdl" | "gtk" | "cocoa" | "none"
   gl: true          # Enable hardware OpenGL/Vulkan pipeline
 
 # Storage Drives & Images
 storage:
   disks:
-    - path: "disk.raw"       # Relative path to disk image in this machine folder
-      size: "60G"            # Virtual disk capacity
-      format: "raw"          # Image format: "raw" | "qcow2" | "vhdx" | "vmdk"
+    - path: "disk.qcow2"     # Relative path in this VM directory (auto-created on first start)
+      size: "40G"            # Virtual disk capacity
+      format: "qcow2"        # Image format: "qcow2" (thin-provisioned) | "raw" | "vhdx"
+      interface: "virtio"    # Bus controller: "virtio" | "nvme" | "scsi" | "ide"
       cache: "writeback"     # Caching mode: "writeback" | "none" | "writethrough"
       aio: "threads"         # Asynchronous I/O engine: "threads" | "native"
   isos: []                   # Optional bootable installer ISOs: ["path/to/installer.iso"]
@@ -55,6 +56,7 @@ firmware:
 # Network Configuration & Host Port Forwarding
 network:
   mode: "nat-portfwd" # "nat-portfwd" | "nat" | "isolated" | "tap" | "none"
+  model: "virtio-net-pci"
   ports:
     - host: 2222      # Host port to connect from
       guest: 22       # Guest port (e.g. SSH)
