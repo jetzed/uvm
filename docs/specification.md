@@ -54,14 +54,14 @@ graphics:
 # Storage configuration
 storage:
   disks:
-    - path: "arch.raw"
-      size: "60G"       # Used by qemu-img on init/create
-      format: "raw"     # "raw" | "qcow2" | "vhdx" | "vmdk"
-      interface: "virtio" # "virtio" | "nvme" | "scsi" | "ide"
-      cache: "writeback"# "writeback" | "none" | "writethrough" | "unsafe"
-      aio: "threads"    # "threads" | "native"
-      discard: "unmap"  # "unmap" | "ignore" | "none"
-  isos: []
+    - path: "disk.qcow2" # Relative path in VM dir (lazily created on first start)
+      size: "40G"        # Used by qemu-img on first start when image is missing
+      format: "qcow2"    # "qcow2" | "raw" | "vhdx" | "vmdk"
+      interface: "virtio" # "virtio" | "nvme" | "scsi" | "ide" | "sd"
+      cache: "writeback" # "writeback" | "none" | "writethrough" | "unsafe"
+      aio: "threads"     # "threads" | "native"
+      discard: "unmap"   # "unmap" | "ignore" | "none"
+  isos: []               # Optional multi-ISO list (attached as readonly CD-ROM drives)
 
 # Firmware
 firmware:
@@ -124,24 +124,34 @@ extra_args: []
 uvm [command] [flags]
 
 COMMANDS:
-  init, create <name>   Initialize a VM directory from template (allocates free QMP port)
-  start [name]          Boot a virtual machine (defaults to current dir)
-  stop <name>           Gracefully stop a running VM via per-machine QMP socket
-  status [name]         Query live status via per-machine QMP socket
+  create, init [name]    Create a new VM configuration (runs wizard if omitted)
+  start [name]           Boot a virtual machine (defaults to current dir)
+  stop <name>            Gracefully stop a running VM via per-machine QMP socket
+  status [name]          Query live status via per-machine QMP socket
   logs <name> [--serial] View hypervisor log (qemu.log) or guest serial console (serial0.log)
-  list                  List all registered machines in standard store
-  doctor                Verify host hypervisor capabilities (WHPX / KVM / HVF)
-  setup                 Install UVM binary to user bin directory
-  version               Show UVM version information
+  list                   List all registered machines in standard store
+  doctor                 Verify host hypervisor capabilities (WHPX / KVM / HVF)
+  setup                  Install UVM binary to user bin directory
+  version                Show UVM version information
 
 FLAGS (for 'start'):
-  -c, --config <file>   Custom path to vm.yaml
-  -g, --gui             Launch in silent windowless GUI mode (w.exe)
-      --dry-run         Assemble and print QEMU command without executing
+  -c, --config <file>    Custom path to vm.yaml
+  -g, --gui              Launch in silent windowless GUI mode (w.exe)
+      --dry-run          Assemble and print QEMU command without executing
 
-FLAGS (for 'init' / 'create'):
-  -f, --force           Overwrite existing vm.yaml
-      --qmp-port <port> Explicit QMP port (0 = auto-allocate from 44000-44799)
+FLAGS (for 'create' / 'init'):
+      --os <profile>     Guest profile: linux (default), linux-server, windows
+      --cores <n>        Virtual CPU core count (defaults to profile minimum)
+      --memory <size>    Guest RAM allocation, e.g. 4G, 8G (--ram alias)
+      --disk-size <s>    Primary disk capacity, e.g. 40G, 64G
+      --disk-format f    Disk container format: qcow2 (default) or raw
+      --iso <path>       Primary installer ISO image path
+      --virtio-iso p     Secondary VirtIO driver ISO (enables VirtIO on Windows)
+      --host <os[/a]>    Target host preset: windows, linux, darwin, darwin/arm64
+      --headless         Configure headless display (display: none, audio: false)
+  -i, --interactive      Launch interactive setup wizard
+  -f, --force            Overwrite existing vm.yaml
+      --qmp-port <port>  Explicit QMP port (0 = auto-allocate from 44000-44799)
 
 GLOBAL FLAGS:
   -v, --version         Show UVM version

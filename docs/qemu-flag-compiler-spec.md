@@ -135,13 +135,27 @@ Audio backend configuration is configurable (`peripherals.audio_backend`, defaul
 
 ### Primary Drives
 
+- Standard interfaces (`virtio`, `scsi`, `ide`, `sd`):
+
 ```bash
 -drive file=<path>,if=<interface>,format=<format>,cache=<cache>,aio=<aio>[,discard=<discard>,detect-zeroes=<discard>]
 ```
 
+- NVMe interface (`disk.interface: nvme` — used for zero-driver Windows 10/11 installs):
+
+```bash
+-drive file=<path>,if=none,id=disk<idx>,format=<format>,cache=<cache>,aio=<aio>[,discard=<discard>,detect-zeroes=<discard>]
+-device nvme,serial=uvm-disk<idx>,drive=disk<idx>
+```
+
 - Driver formats auto-detected from file extensions:
   `.qcow2` -> `qcow2`, `.raw`/`.img` -> `raw`, `.vhdx` -> `vhdx`, `.vhd` -> `vpc`, `.vmdk` -> `vmdk`.
-- Defaults: `interface=virtio`, `cache=writeback`, `aio=threads`, `discard=unmap` (`discard: none` / `ignore` omits discard/zero-detection flags).
+- Defaults: `interface=virtio`, `cache=writeback`, `aio=threads`, `discard=unmap` (`discard: none` / `ignore` omits discard/zero-detection flags), commas in file paths are escaped as `,,`.
+
+### Multi-ISO Optical Drives (`storage.isos`)
+
+- On x86_64 (`q35` / `pc`): each non-empty ISO attaches cleanly as `-drive file=<path>,media=cdrom,readonly=on` (supporting dual-ISO setups such as `Win11.iso` + `virtio-win.iso`).
+- On `aarch64` (`virt` machine): attaches a shared `-device qemu-xhci,id=uvmcdxhci` controller paired with `-drive file=<path>,if=none,id=cdrom<idx>,media=cdrom,readonly=on` and `-device usb-storage,bus=uvmcdxhci.0,drive=cdrom<idx>`.
 
 ### Native Block Concurrency Locking
 

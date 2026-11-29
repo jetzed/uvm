@@ -27,7 +27,7 @@ UVM (**Unified Virtual Machine Manager**) is engineered around the core Unix phi
 +--------v-------------------------------+       +---------------v----------------+
 |       MACHINE INSTANCE (Pure Data)     |       |     REMOTE TEMPLATE CATALOG    |
 | - `vm.yaml` (Declarative definition)   |       | - (Reusable YAML configs)      |
-| - `disk.raw` (Virtual disk image)      |       |                                |
+| - `disk.qcow2` / `disk.raw` (Disk)     |       |                                |
 | - `edk2-vars.fd` (NVRAM boot state)    |       |                                |
 | - `qemu.log` / `serial0.log` (Opt-in)  |       |                                |
 |                                        |       |                                |
@@ -37,7 +37,7 @@ UVM (**Unified Virtual Machine Manager**) is engineered around the core Unix phi
 
 ### Key Principles
 
-1. **Unopinionated Engine:** The Go binary contains **zero hardcoded presets**. Presets are simply reusable external YAML templates.
+1. **Transparent Config, Zero Runtime Magic:** `uvm create` synthesizes a Host × Guest tuned `vm.yaml` with safe minimum defaults (or from user flags / interactive wizard). Once written, the compiled QEMU flags depend exclusively on the declarative `vm.yaml` with zero hidden runtime overrides.
 2. **Zero-State Garbage (Pure Machine Bundles):**
    - **No PID files (`vm.pid`):** Eliminates stale PID and PID reuse bugs entirely.
    - **No custom lock files (`vm.lock`):** Eliminates stale locks across sudden reboots or crashes.
@@ -47,7 +47,7 @@ UVM (**Unified Virtual Machine Manager**) is engineered around the core Unix phi
    - If the socket connects, the machine is active; `query-status` reports exact VM state.
    - If the socket is unreachable, the machine is offline.
    - `uvm stop` issues an ACPI `system_powerdown` event for clean filesystem flushing.
-5. **Firmware Efficiency:** Read-only UEFI code (`code.fd`) is shared directly from the runtime without wasting disk space. Only individual NVRAM variable files (`vars.fd`) are generated per machine.
+5. **Lazy Provisioning & Firmware Efficiency:** Read-only UEFI code (`code.fd`) is shared directly from the runtime without wasting disk space. Missing relative disks (`disk.qcow2`) and per-machine NVRAM variables (`vars.fd`) are initialized lazily on the first real `uvm start` (never on `--dry-run`), and UVM refuses to auto-create missing external/absolute paths.
 6. **No Host Network Pre-Validation:** Host network devices (such as TAP adapters or Hyper-V switches) are initialized and validated directly by QEMU, avoiding brittle platform-specific host network probing.
 
 ---
@@ -94,8 +94,9 @@ pkg/
 │   ├── storage.go      # Drives, interfaces, discard, formats, UEFI pflash
 │   └── peripherals.go  # Tablet/pinch, keyboard, ballooning, 9p share, serial
 │
-├── supervisor/         # Process lifecycle and QMP control
+├── supervisor/         # Process lifecycle, lazy provisioning, and QMP control
 │   ├── launcher.go     # Process execution (Sync CLI vs Detached GUI) & opt-in log
+│   ├── provision.go    # Lazy qcow2/raw disk & UEFI NVRAM provisioning on first start
 │   ├── qmp.go          # QEMU Monitor Protocol client (query-status, system_powerdown)
 │   └── banner.go       # Hardware summary terminal banner
 │
@@ -105,7 +106,8 @@ pkg/
 ├── doctor/             # Host hypervisor pre-flight checks
 │   └── doctor.go       # WHPX (Windows), /dev/kvm (Linux), HVF (macOS)
 │
-├── template/           # Embedded VM configuration template
+├── template/           # Host x Guest profile generator & embedded starter YAML
+│   ├── generator.go    # Dynamic Host x Guest config builder & YAML renderer
 │   ├── embedded.go     # go:embed sample.yaml
 │   └── sample.yaml     # Documented starter template
 │

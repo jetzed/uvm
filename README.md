@@ -52,16 +52,26 @@ uvm doctor
 ### 2. Create a New Machine
 
 ```bash
-# Generates vm.yaml from sample.yaml with a free QMP port (44000-44799),
-# plus initial disk and UEFI NVRAM when an emulator runtime is available
+# Interactive wizard (press Enter to accept safe defaults)
+uvm create
+
+# Non-interactive Linux VM (2 vCPU, 4G RAM, 40G qcow2 thin-provisioned)
 uvm create my-arch
 # (Alias: uvm init my-arch)
+
+# Windows 10/11 VM ready for out-of-the-box install (NVMe + e1000e + 64G qcow2)
+uvm create win11 --os windows --ram 8G --disk-size 80G --iso C:\ISO\Win11.iso
+
+# Windows VM with VirtIO driver ISO attached (enables full VirtIO stack)
+uvm create win11 --os windows --iso C:\ISO\Win11.iso --virtio-iso C:\ISO\virtio-win.iso
 ```
+
+> `uvm create` writes only an editable `vm.yaml` config file (no disk space consumed upfront). Relative disks (`disk.qcow2`) and UEFI NVRAM files are provisioned lazily on the first `uvm start` — never during `--dry-run`.
 
 ### 3. Start, Stop & Monitor
 
 ```bash
-# Start VM (use --dry-run to inspect the compiled QEMU command)
+# Boot VM (first actual start lazily creates disk.qcow2 & copies NVRAM; --dry-run previews flags)
 uvm start my-arch
 
 # Query real-time status via per-machine QMP config

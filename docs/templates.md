@@ -1,16 +1,22 @@
-# UVM Templates & Remote Catalog Specification
+# UVM Templates & Host × Guest Profile Generator
 
-## 1. Template Model
+## 1. Host × Guest Synthesizer & Template Model
 
-A template in UVM is simply a pre-configured `vm.yaml` template file with variable substitutions (such as `${NAME}`, `${DISK_SIZE}`).
+`uvm create` / `uvm init` generates a completely transparent, editable `vm.yaml` dynamically from **Host Capabilities** (`windows`, `linux`, `darwin`, including `darwin/arm64`) and **Guest Profile** (`linux`, `linux-server`, `windows`) with safe minimum defaults — never locking anything inside compiled code at runtime.
 
-Templates are **never compiled into the Go binary** (except for one embedded minimal fallback sample). They are distributed as lightweight text files.
+| Guest Profile | Default vCPUs | Default RAM | Default Disk (`qcow2`) | Storage / NIC / Display Strategy |
+| :--- | :---: | :---: | :---: | :--- |
+| **`linux`** (default) | 2 | 4G | 40G | `virtio` + `virtio-net-pci` + Host-accelerated 3D (`venus-3d` on Windows, `virgl-3d` on Linux, `virtio-2d` Cocoa on macOS) |
+| **`linux-server`** | 2 | 2G | 20G | `virtio` + `virtio-net-pci` + `headless` + `logging.enabled: true` (`qemu.log`, `serial0.log`) |
+| **`windows`** | 2 | 4G | 64G | `hyperv-safe` (`raw-native` on `darwin/arm64`); **inbox** `nvme` + `e1000e` + `vga` out of the box, upgraded automatically to `virtio` + `virtio-net-pci` + `virtio-2d` when `--virtio-iso` is supplied |
+
+- Disks are **thin-provisioned `qcow2` by default** (`disk.qcow2`) and created lazily on first `uvm start` so users can review or resize specs in `vm.yaml` before allocating storage.
 
 ---
 
 ## 2. Embedded Sample Template (`sample.yaml`)
 
-Built directly into the Go binary using `//go:embed sample.yaml` and used by `uvm create` / `uvm init` with automated QMP port allocation (`44000-44799`). See [`pkg/template/sample.yaml`](../pkg/template/sample.yaml) for the full documented default profile.
+UVM also embeds a documented reference template using `//go:embed sample.yaml`. See [`pkg/template/sample.yaml`](../pkg/template/sample.yaml) for the full documented starter configuration:
 
 ```yaml
 version: "1"
@@ -27,12 +33,12 @@ runtime:
 
 hardware:
   cpu:
-    cores: 4
+    cores: 2
     sockets: 1
     threads: 1
     model: "host"
   memory:
-    size: "8G"
+    size: "4G"
     balloon: true
     free_page_reporting: true
 
@@ -48,17 +54,20 @@ graphics:
 
 storage:
   disks:
-    - path: "disk.raw"
-      size: "60G"
-      format: "raw"
+    - path: "disk.qcow2"
+      size: "40G"
+      format: "qcow2"
+      interface: "virtio"
       cache: "writeback"
       aio: "threads"
+  isos: []
 
 firmware:
   type: "uefi"
 
 network:
   mode: "nat-portfwd"
+  model: "virtio-net-pci"
   ports:
     - host: 2222
       guest: 22

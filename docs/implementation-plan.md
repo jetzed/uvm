@@ -70,7 +70,8 @@ uvm/
 - [x] Implement `cmd/uvm/main.go` with `start`, `stop`, `status`, `logs`, `init`/`create`, `list`, `doctor`, and `version`.
 - [x] Implement cross-platform `uvm setup` to install UVM into user bin directories.
 
-### Phase 4: Template & Future Extensions
+### Phase 4: Template, Provisioning & Future Extensions
 
-- [x] Embed `pkg/template/sample.yaml` with `uvm create` / `uvm init` provisioning.
+- [x] Embed `pkg/template/sample.yaml` and implement the Host × Guest profile synthesizer (`pkg/template/generator.go`) covering `linux`, `linux-server`, and `windows` across Windows, Linux, and macOS (`amd64`/`arm64`).
+- [x] Add interactive setup wizard, create/init profile/resource flags, NVMe & multi-ISO compiler support, and safe lazy disk/NVRAM provisioning on first `uvm start` (`pkg/supervisor/provision.go`).
 - [ ] Add remote template catalog downloader (`uvm template list`) and portable runtime installer (`uvm runtime install`).
