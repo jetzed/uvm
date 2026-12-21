@@ -2,14 +2,17 @@
 
 This directory documents the significant architectural and engineering decisions made during the design and development of **UVM (Unified Virtual Machine Manager)**.
 
-We follow the [MADR (Markdown Architecture Decision Records)](https://adr.github.io/madr/) format to capture problem context, considered alternatives, decisions reached, and resulting consequences.
+We follow the [MADR (Markdown Architecture Decision Records)](https://adr.github.io/madr/) format. Accepted ADRs are immutable; changes supersede prior records via a new ADR.
 
 ## Index of Decisions
 
-| ADR                                                       | Title                                                         | Date       | Status   |
-| :-------------------------------------------------------- | :------------------------------------------------------------ | :--------- | :------- |
-| [ADR-0001](0001-decouple-engine-from-templates.md)        | Decouple Engine from Templates                                | 2026-10-12 | Accepted |
-| [ADR-0002](0002-rely-on-qemu-native-block-locking.md)     | Rely on QEMU Native Block Layer Locking                       | 2026-10-12 | Accepted |
-| [ADR-0003](0003-stateless-process-supervision-via-qmp.md) | Stateless Process Supervision via QMP                         | 2026-10-12 | Accepted |
-| [ADR-0004](0004-isolated-user-runtimes.md)                | Isolated User-Level Runtimes Without Global PATH Modification | 2026-10-12 | Accepted |
-| [ADR-0005](0005-decouple-network-port-mapping.md)         | Decouple Network Port Mapping from Guest Application Services | 2026-10-12 | Accepted |
+| ADR | Title | Date | Status |
+| :-- | :---- | :--- | :----- |
+| [ADR-0001](0001-decouple-engine-from-templates.md) | Decouple Engine from Templates | 2026-10-12 | Accepted |
+| [ADR-0002](0002-rely-on-qemu-native-block-locking.md) | Rely on QEMU Native Block Layer Locking | 2026-10-12 | Accepted |
+| [ADR-0003](0003-stateless-process-supervision-via-qmp.md) | Stateless Process Supervision via QMP | 2026-10-12 | Accepted |
+| [ADR-0004](0004-isolated-user-runtimes.md) | Isolated User-Level Runtimes Without Global PATH Modification | 2026-10-12 | Superseded by [ADR-0006](0006-repo-scoped-runtime-and-verified-downloads.md) |
+| [ADR-0005](0005-decouple-network-port-mapping.md) | Decouple Network Port Mapping from Guest Application Services | 2026-10-12 | Accepted |
+| [ADR-0006](0006-repo-scoped-runtime-and-verified-downloads.md) | Repo-Scoped Runtimes, Verified Downloads, and Windows CLI Install Path | 2026-12-21 | Accepted |
+| [ADR-0007](0007-vm-yaml-schema-v2.md) | Decouple `vm.yaml` Schema v2 from CLI Version and Reaffirm Agnostic Core | 2026-12-21 | Accepted |
+| [ADR-0008](0008-repository-standards-and-ci-gates.md) | Repository Standards, Toolchain Support, and Automated CI Gates | 2026-12-21 | Accepted |

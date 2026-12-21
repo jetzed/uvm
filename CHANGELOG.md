@@ -5,6 +5,25 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+- **Added:**
+  - Verified GitHub Releases runtime installer (`pkg/runtime/installer.go`) enforcing HTTPS-only redirects, fail-closed SHA-256 verification (GitHub Release asset `digest` or release checksum sidecar), zip-slip/symlink/size guards, and atomic directory swap with rollback backup, plus unit tests (`pkg/runtime/installer_test.go`).
+  - Schema v2 contract validation (`config.SchemaVersion = "2"`) rejecting legacy schema `"1"`, missing runtimes, traversal segments, and invalid memory/disk sizes, formats, firmware, display, audio, pointer, keyboard, and port values.
+  - Repository standards and automated gates: `AGENTS.md`, `Makefile`, `.editorconfig`, `.golangci.yml` (v2), `.githooks/`, `.github/dependabot.yml`, `.github/workflows/security-posture.yml`, tag-parity check in CI, and ADR-0006 through ADR-0008.
+- **Changed:**
+  - **Breaking:** `runtime.flavor` now strictly requires `owner/repo` stored under `<runtimes>/<owner>/<repo>/<version>/`; flat-folder and system `PATH` fallbacks were removed from both `pkg/runtime` and `pkg/doctor` (ADR-0006).
+  - **Breaking:** `vm.yaml` schema bumped to `"2"` independently from CLI SemVer; `uvm create` now requires `<name>` and uses `--runtime` / `--runtime-version` / `-f` with zero hardcoded OS profiles or service ports (ADR-0001, ADR-0005, ADR-0007).
+  - Windows `uvm setup` install path moved to `%LOCALAPPDATA%\Programs\uvm\` (`FOLDERID_UserProgramFiles`), with atomic binary replacement and environment-variable-based user `PATH` registration.
+  - Upgraded Go toolchain baseline to `1.26` (`go.mod`) and CI matrix to `1.26`/`1.27` with hardened least-privilege workflows.
+- **Fixed:**
+  - QMP client (`pkg/supervisor/qmp.go`) now sets read/write deadlines and skips asynchronous QMP `event` frames while waiting for command replies.
+  - `uvm list` now detects both `vm.yaml` and `vm.yml` consistently via `config.FindVMConfig`.
+  - Escaped commas in `-name`, `process=`, VirtIO-9p `fsdev`/`mount_tag`, and `-serial` arguments; normalized CRLF files to LF so `gofmt` passes cleanly.
+  - Note on historical `0.8.1`: `0.8.1` shipped new features/changes and would have been `0.9.0` under strict SemVer `0.y.z` practice; existing tags remain untouched to preserve tag immutability.
+- **Removed:**
+  - Removed hardcoded OS profile generator (`pkg/template/generator.go`), `--os` flag, and interactive OS wizard in favor of the single embedded minimal template (`pkg/template/sample-minimal.yaml`).
+
 ## [0.8.1] - 2026-11-29
 
 - **Added:**

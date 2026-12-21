@@ -1,0 +1,79 @@
+# AGENTS.md
+
+Standalone engineering instructions for humans and AI coding agents working in `uvm`.
+
+Standards last reviewed: 2026-12-21
+Review interval: 1 month
+
+> **Session-start review rule:** Compare today's date with `Standards last reviewed` + `Review interval` (offline). If overdue, mention it once briefly, continue the user's task, and only run a review if approved. If postponed, record the postponement date and wait another interval before asking again.
+
+## 1. Stack & Single Command Entry Point
+
+- **Language / Runtime:** Go (`go 1.26` in `go.mod`; CI tests Go `1.26` and `1.27`).
+- **Task Entry Point:** `Makefile`
+  - `make check` — full local gate (`fmt-check`, `vet`, `test`, `build`).
+  - `make fmt` / `make fmt-check` — format or check formatting with `gofmt`.
+  - `make vet` — run `go vet ./...`.
+  - `make lint` — run `golangci-lint run ./...` (config: `.golangci.yml`, schema v2).
+  - `make test` / `make test-race` — run unit tests (`-race` on POSIX/CGO).
+  - `make vuln` — run `govulncheck ./...`.
+  - `make secrets` — run `gitleaks detect --source . --redact`.
+  - `make install-hooks` — activate `.githooks/` (`core.hooksPath`).
+- **CLI Binary:** `./cmd/uvm` (Windows self-install: `%LOCALAPPDATA%\Programs\uvm\`, Linux: `$XDG_BIN_HOME` or `~/.local/bin/`).
+
+## 2. Layout & Boundaries
+
+- `cmd/uvm/` — CLI routing, flag parsing, and `uvm setup` (calls into `pkg/*`).
+- `pkg/config/` — `vm.yaml` schema v2 types, neutral defaults, validation, path rules (`ParseRepoFlavor`, `ValidatePathSegment`).
+- `pkg/compiler/` — pure function translating `config.VMConfig` into QEMU CLI flags.
+- `pkg/runtime/` — strict repo-scoped runtime resolver (`<runtimes>/<owner>/<repo>/<version>`), verified GitHub Releases installer, QMP port allocation.
+- `pkg/supervisor/` — process launcher, lazy disk/NVRAM provisioning, ISO validation, QMP client (TCP/Unix, deadlines, async event skipping).
+- `pkg/doctor/` — host hypervisor probes (WHPX/KVM/HVF) and 3-level isolated runtime checks.
+- `pkg/template/` — single embedded minimal OS-agnostic fallback template (`sample-minimal.yaml`).
+- `pkg/version/` — SemVer constant matching git tags and `CHANGELOG.md`.
+- `docs/adr/` — immutable Architecture Decision Records (MADR format); supersede accepted records with a new ADR rather than editing them.
+- `docs/examples/` — external non-embedded example configs validated by tests.
+
+## 3. Invariants (Never Violate)
+
+- **Never** commit secrets, keys, state files, VM images, logs, `.pid`, or `.lock` files.
+- **Never** edit accepted ADRs (`0001`–`0008`); supersede with a new numbered ADR.
+- **Never** introduce OS-specific presets or hardcoded guest service ports into Go code or `pkg/template/sample-minimal.yaml` (ADR-0001, ADR-0005, ADR-0007).
+- **Never** fall back to flat `<flavor>-<version>` folders or system `PATH` when locating QEMU or `qemu-img` (ADR-0006).
+- **Never** extract downloaded runtime archives without verified SHA-256 checksums, HTTPS-only redirects, zip-slip/symlink/size guards, and atomic directory swap (ADR-0006).
+- **Never** bypass hooks/checks, delete/skip failing tests, or loosen lint rules to turn CI green.
+- **Never** rewrite published git tags or bump `patch` for new features/breaking changes.
+- **Never** force-push, merge, tag, or push without explicit user approval.
+
+## 4. How to Make a Change
+
+1. Read relevant ADRs in [docs/adr/README.md](docs/adr/README.md) before altering architecture or contracts.
+2. Verify new dependencies, versions, and tool flags live against official upstream docs before adding them.
+3. Bump `config.SchemaVersion` independently from CLI SemVer whenever the `vm.yaml` contract breaks.
+4. Keep `docs/examples/`, [README.md](README.md), and [docs/specification.md](docs/specification.md) in sync with code.
+5. Run `make check` (and `make lint` / `make vuln` / `make secrets` when installed) before calling work done.
+
+## 5. Enforced vs. Guidance
+
+- **Mechanically enforced:** `gofmt`, `go vet`, unit tests (`-race` in POSIX CI), tag-to-`version.go`-to-`CHANGELOG.md` parity in CI, `golangci-lint` (CI), weekly `govulncheck` (CI), `.githooks/pre-commit` and `.githooks/commit-msg` (after `make install-hooks`), `gitleaks` (when installed), schema v2 & runtime path/checksum validation tests.
+- **Guidance only:** architectural intent in prose, manual host-side GitHub settings (branch/tag protection, required checks, push protection), and code review conventions.
+
+## 6. Recorded Exclusions & Deferred Items
+
+- **No `CODEOWNERS` yet:** awaiting explicit user-confirmed owners (never derived from git config).
+- **No containers / deployment pipelines:** N/A (single portable CLI binary).
+- **No remote template catalog downloader yet:** deferred (see `docs/templates.md`).
+- **Pending online follow-ups (ADR-0008):**
+  - Replace `# TODO(pin-sha)` tags in `.github/workflows/*.yml` with exact 40-char commit SHAs.
+  - Migrate deprecated `gopkg.in/yaml.v3` to `go.yaml.in/yaml/v3`.
+
+## 7. Standards Review Procedure
+
+Re-verify every decision in [docs/adr/0008-repository-standards-and-ci-gates.md](docs/adr/0008-repository-standards-and-ci-gates.md) against current official upstream sources; report only meaningful changes (EOL/deprecation, successor, security, major standard shifts); apply changes only with approval via a new ADR; then update `Standards last reviewed`.
+
+## 8. Deeper Docs
+
+- [README.md](README.md) — quick start and directory layout.
+- [docs/architecture.md](docs/architecture.md) — subsystem design.
+- [docs/specification.md](docs/specification.md) — full `vm.yaml` schema v2 and CLI contract.
+- [docs/adr/README.md](docs/adr/README.md) — ADR index.

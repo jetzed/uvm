@@ -1,103 +1,90 @@
 # UVM — Unified Virtual Machine Manager
 
-[![Go Version](https://img.shields.io/badge/Go-1.23%2B-blue.svg)](https://golang.org)
+[![Go Version](https://img.shields.io/badge/Go-1.26%2B-blue.svg)](https://go.dev)
 [![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](https://github.com)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
 
-> **UVM (Unified Virtual Machine Manager)** is a lightweight, cross-platform CLI tool designed to orchestrate and manage modern virtual machines across multiple hypervisors and custom emulator runtimes with native performance, zero state garbage, and zero friction.
+> **UVM (Unified Virtual Machine Manager)** is a lightweight, cross-platform CLI tool for orchestrating QEMU-based virtual machines using declarative `vm.yaml` bundles (schema v2), isolated verified runtimes, native block-layer locking, and stateless QMP control.
 
 ---
 
-## 🌟 Highlights
+## Highlights
 
-- **Multi-Runtime Orchestration:** Seamlessly switch between upstream QEMU, specialized forks (such as **WinQ-EMU** with Vulkan Venus 3D passthrough), and native hypervisors (`whpx` on Windows, `kvm` on Linux, `hvf` on macOS) via `acceleration.backend`.
-- **Portable & Zero-Install CLI:** Single self-contained binary (`uvm` / `uvm.exe`) that resolves isolated user-space runtimes or system QEMU from `PATH`.
-- **Pure Stateless Bundles (Zero State Garbage):** Eliminates artificial lock files (`.lock`) and PID files (`.pid`). Machine directories stay 100% clean, persistent, and crash-proof.
-- **Native Block-Layer Concurrency:** Trusts QEMU's native kernel-level image locking (`file.locking=on`) to prevent split-brain disk corruption while enabling concurrent multi-VM execution.
-- **Stateless Control via QMP:** Integrates QEMU Monitor Protocol for clean ACPI powerdown (`uvm stop`) and real-time status inspection (`uvm status`) without OS process table guessing.
-- **Declarative Machine Bundles (`vm.yaml`):** Each VM is a clean, self-contained bundle containing configuration, disk images, and NVRAM state.
-- **Hardware Acceleration Profiles:** First-class support for:
-  - **Venus 3D (Vulkan)** & VirGL (OpenGL) hardware passthrough
-  - VirtIO Sound Duplex & Intel HDA
-  - Multi-touch pinch/zoom gestures via VirtIO Tablet
-  - Dynamic Memory Ballooning with `free-page-reporting`
-- **Standardized Storage Hierarchy:** Strict separation between repository source code, system runtimes, ISO caches, and machine disks conforming to Windows Known Folders and Linux XDG specifications.
+- **Strict Repo-Scoped Runtimes:** Resolves emulators exclusively from `<runtimes>/<owner>/<repo>/<version>/` (or explicit `runtime.executable`), with fail-closed SHA-256 verification when fetching portable `.zip` releases from GitHub Releases over HTTPS (no flat-folder or `PATH` fallback).
+- **Agnostic Core Engine (ADR-0001 / ADR-0005 / ADR-0007):** Zero hardcoded OS presets or guest service ports in Go code; `uvm create` scaffolds a single neutral, embedded `sample-minimal.yaml`.
+- **Pure Stateless Bundles:** No `.lock` or `.pid` files. Concurrency safety uses QEMU's native block locking (`file.locking=on`); lifecycle status and graceful shutdown use QMP (`query-status`, `system_powerdown`).
+- **Lazy Provisioning:** Missing relative disks and per-machine UEFI NVRAM files are initialized on the first real `uvm start`, never on `--dry-run`. Configured ISOs are validated before launch.
 
 ---
 
-## 📂 Standard Directory Hierarchy
+## Standard Directory Hierarchy
 
-UVM strictly follows OS standard filesystem conventions:
-
-| Component          | Windows (`%LOCALAPPDATA%\uvm`)                    | Linux (`$XDG_DATA_HOME/uvm`)                      |
-| :----------------- | :------------------------------------------------ | :------------------------------------------------ |
-| **Runtimes**       | `%LOCALAPPDATA%\uvm\runtimes\<flavor>-<version>\` | `~/.local/share/uvm/runtimes/<flavor>-<version>/` |
-| **Machines**       | `%LOCALAPPDATA%\uvm\machines\<vm-name>\`          | `~/.local/share/uvm/machines/<vm-name>/`          |
-| **Binary Install** | `%LOCALAPPDATA%\uvm\bin\`                         | `~/.local/bin/` (or `$XDG_BIN_HOME`)              |
+| Component | Windows | Linux / macOS |
+| :-------- | :------ | :------------ |
+| **CLI Binary (`uvm setup`)** | `%LOCALAPPDATA%\Programs\uvm\` (`FOLDERID_UserProgramFiles`) | `$XDG_BIN_HOME` (default `~/.local/bin/`) |
+| **Runtimes** | `%LOCALAPPDATA%\uvm\runtimes\<owner>\<repo>\<version>\` | `$XDG_DATA_HOME/uvm/runtimes/<owner>/<repo>/<version>/` |
+| **Machines** | `%LOCALAPPDATA%\uvm\machines\<vm-name>\` | `$XDG_DATA_HOME/uvm/machines/<vm-name>/` |
 
 ---
 
-## 🚀 Quick Start
-
-### 1. Self-Installation & Environment Check
+## Quick Start
 
 ```bash
-# Install CLI binary into user bin directory
+# Install CLI binary to per-user executable folder
 uvm setup
 
-# Verify host hypervisor capabilities (WHPX / KVM / HVF)
+# Verify host hypervisor (WHPX / KVM / HVF) and isolated runtime store
 uvm doctor
-```
 
-### 2. Create a New Machine
+# Create a minimal schema v2 VM bundle (optionally specify runtime repo & tag)
+uvm create my-vm --runtime cmspam/winq-emu --runtime-version latest
 
-```bash
-# Interactive wizard (press Enter to accept safe defaults)
-uvm create
+# Preview compiled QEMU arguments without creating disks or launching
+uvm start my-vm --dry-run
 
-# Non-interactive Linux VM (2 vCPU, 4G RAM, 40G qcow2 thin-provisioned)
-uvm create my-arch
+# Launch VM (first real start creates disk.qcow2 & copies UEFI NVRAM if missing)
+uvm start my-vm
 
-# Windows 10/11 VM ready for out-of-the-box install (2 vCPU, 4G RAM, 64G qcow2, NVMe + e1000e)
-uvm create win11 --os windows
-```
+# Inspect status / gracefully shut down via QMP
+uvm status my-vm
+uvm stop my-vm
 
-> `uvm create` generates only an editable `vm.yaml` (no disk space consumed upfront). Adjust RAM, CPU cores, disk size, installer ISO(s), or `graphics.mode: "headless"` directly in `vm.yaml`. Relative disks (`disk.qcow2`) and UEFI NVRAM files are provisioned lazily on the first `uvm start` — never during `--dry-run`.
-
-### 3. Start, Stop & Monitor
-
-```bash
-# Boot VM (first actual start lazily creates disk.qcow2 & copies NVRAM; --dry-run previews flags)
-uvm start my-arch
-
-# Query real-time status via per-machine QMP config
-uvm status my-arch
-
-# Graceful ACPI shutdown via QMP
-uvm stop my-arch
-
-# View hypervisor logs (when logging.enabled: true in vm.yaml)
-uvm logs my-arch
-
-# View guest serial console stream (serial0.log)
-uvm logs my-arch --serial
+# View hypervisor or guest serial logs (when logging.enabled: true in vm.yaml)
+uvm logs my-vm
+uvm logs my-vm --serial
 ```
 
 ---
 
-## 📑 Documentation
+## Development
 
-- [Architecture & Design Principles](docs/architecture.md)
+```bash
+# Run formatting check, vet, unit tests, and build
+make check
+
+# Activate local git hooks (.githooks/pre-commit and commit-msg)
+make install-hooks
+
+# Scan repository and history for secrets (requires gitleaks)
+make secrets
+```
+
+---
+
+## Documentation
+
+- [Architecture & System Design](docs/architecture.md)
 - [Architecture Decision Records (ADRs)](docs/adr/README.md)
-- [QEMU Flag Compiler & Hardware Specification](docs/qemu-flag-compiler-spec.md)
-- [CLI Specification & Configuration Schema](docs/specification.md)
-- [Example Configurations (`linux.yaml` / `windows.yaml`)](docs/examples/linux.yaml)
-- [Templates & Host × Guest Profiles](docs/templates.md)
-- [Go Implementation Blueprint](docs/implementation-plan.md)
-- [Changelog & Release Notes](CHANGELOG.md)
+- [QEMU Flag Compiler Specification](docs/qemu-flag-compiler-spec.md)
+- [CLI & `vm.yaml` Schema v2 Specification](docs/specification.md)
+- [External Example Configs (`linux.yaml` / `windows.yaml`)](docs/examples/linux.yaml)
+- [Templates & External Catalog Plan](docs/templates.md)
+- [Implementation Blueprint](docs/implementation-plan.md)
+- [Agent Instructions (`AGENTS.md`)](AGENTS.md)
+- [Changelog](CHANGELOG.md)
 
 ---
 
-## 📜 License
+## License
 
 Licensed under the [Apache License, Version 2.0](LICENSE).

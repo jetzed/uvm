@@ -1,15 +1,19 @@
-# Minimal Linux Workstation Example (`vm.yaml`)
+# Minimal Linux Workstation Example (`vm.yaml` — Schema v2)
+# External reference example only (not embedded in the UVM binary).
 # For all optional fields (9p shared folders, webcam, raw CPU flags, UNIX QMP),
 # see docs/specification.md.
-# To run headless for SSH-only servers: set graphics.mode: "headless" and peripherals.audio: "none".
+# To run headless: set graphics.mode: "headless" and peripherals.audio: "none".
 
-version: "1"
+version: "2"
 name: "linux-workstation"
 os: "linux"
 
+machine:
+  rtc_base: "utc"
+
 runtime:
-  flavor: "winq-emu" # Use "system" with backend "auto" on Linux/macOS hosts
-  version: "alpha10"
+  flavor: "cmspam/winq-emu" # Replace with your target GitHub emulator repository (owner/repo)
+  version: "latest"
 
 hardware:
   cpu:
@@ -42,12 +46,9 @@ firmware:
   vars: "edk2-i386-vars.fd"
 
 network:
-  mode: "nat-portfwd"
+  mode: "nat"
   model: "virtio-net-pci"
-  ports:
-    - host: 2222
-      guest: 22
-      protocol: "tcp"
+  ports: [] # Optional hostfwd mappings when mode: "nat-portfwd"
 
 peripherals:
   audio: "virtio"

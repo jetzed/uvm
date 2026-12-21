@@ -1,28 +1,28 @@
-# UVM Specification: Schema & CLI Interface
+# UVM Specification: Schema v2 & CLI Interface
 
-## 1. Declarative Machine Schema (`vm.yaml`) — Complete Reference
+## 1. Declarative Machine Schema (`vm.yaml`) — Schema v2 Reference
 
-Every machine directory contains a `vm.yaml`. Below is the **maximal reference specification** documenting all supported keys (see [`docs/examples/`](examples/linux.yaml) for minimal starter examples):
+Every machine directory contains a `vm.yaml` (or `vm.yml`) adhering to schema version `"2"` (decoupled from CLI SemVer; see [ADR-0007](adr/0007-vm-yaml-schema-v2.md)). Legacy schema `"1"` is rejected with migration guidance. See [`docs/examples/`](examples/linux.yaml) for external example configs.
 
 ```yaml
-version: "1"
-name: "my-workstation"    # RFC 1123 identifier (letters, numbers, -, _)
+version: "2"
+name: "my-workstation"    # 1-63 ASCII alphanumeric, hyphens, or underscores
 process_name: ""        # Optional OS process name (-name ...,process=<name>)
-os: "linux"             # "linux" | "windows" | "other"
+os: "other"             # Informational label only; never alters engine defaults
 
 # Platform board & boot behavior overrides
 machine:
   arch: "x86_64"        # QEMU system target ("x86_64", "aarch64")
-  chipset: "q35"        # Machine board chipset ("q35", "pc", "virt")
-  rtc_base: "utc"       # "utc" | "localtime" (auto from OS if omitted)
+  chipset: "q35"        # Board chipset (default: "q35", or "virt" on aarch64)
+  rtc_base: "utc"       # "utc" (default) | "localtime"
   boot_menu: true       # Firmware boot selection menu (-boot menu=on)
   no_reboot: true       # Terminate cleanly instead of looping (-no-reboot)
   disable_sleep: true   # Disable ACPI S3/S4 states on q35
 
-# Runtime specification
+# Runtime specification (strict owner/repo or explicit executable; ADR-0006)
 runtime:
-  flavor: "winq-emu"    # "winq-emu" | "qemu" | "system"
-  version: "alpha10"    # Runtime folder tag
+  flavor: "owner/repo"  # Required GitHub repo reference unless executable is set
+  version: "latest"     # Release tag (or "latest")
   executable: ""        # Optional explicit binary override
 
 # Hardware compute
@@ -124,14 +124,14 @@ extra_args: []
 uvm [command] [flags]
 
 COMMANDS:
-  create [name]          Create a new VM configuration (runs wizard if omitted)
+  create <name>          Create a new VM from the minimal embedded template
   start [name]           Boot a virtual machine (defaults to current dir)
   stop <name>            Gracefully stop a running VM via per-machine QMP socket
   status [name]          Query live status via per-machine QMP socket
   logs <name> [--serial] View hypervisor log (qemu.log) or guest serial console (serial0.log)
-  list                   List all registered machines in standard store
-  doctor                 Verify host hypervisor capabilities (WHPX / KVM / HVF)
-  setup                  Install UVM binary to user bin directory
+  list                   List all registered machines (vm.yaml / vm.yml) in standard store
+  doctor                 Verify host hypervisor capabilities and isolated runtime store
+  setup                  Install UVM binary to per-user executable folder
   version                Show UVM version information
 
 FLAGS (for 'start'):
@@ -140,8 +140,9 @@ FLAGS (for 'start'):
       --dry-run          Assemble and print QEMU command without executing
 
 FLAGS (for 'create'):
-      --os <profile>     Guest profile: linux (default) or windows
-  -f, --force            Overwrite existing vm.yaml
+      --runtime <repo>         GitHub emulator repository (owner/repo)
+      --runtime-version <tag>  Emulator release tag (default: latest)
+  -f, --force                  Overwrite existing vm.yaml
 
 GLOBAL FLAGS:
   -v, --version         Show UVM version

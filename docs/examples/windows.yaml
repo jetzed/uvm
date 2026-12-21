@@ -1,15 +1,19 @@
-# Minimal Windows 10/11 Example (`vm.yaml`)
+# Minimal Windows 10/11 Example (`vm.yaml` — Schema v2)
+# External reference example only (not embedded in the UVM binary).
 # Uses inbox drivers (NVMe + e1000e + VGA) for zero-driver installation.
 # If you attach virtio-win.iso as a second ISO, switch interface -> "virtio",
 # network.model -> "virtio-net-pci", and graphics.mode -> "virtio-2d".
 
-version: "1"
+version: "2"
 name: "windows-vm"
 os: "windows"
 
+machine:
+  rtc_base: "localtime"
+
 runtime:
-  flavor: "winq-emu" # Use "system" on Linux/macOS hosts
-  version: "alpha10"
+  flavor: "cmspam/winq-emu" # Replace with your target GitHub emulator repository (owner/repo)
+  version: "latest"
 
 hardware:
   cpu:
@@ -41,12 +45,9 @@ firmware:
   vars: "edk2-i386-vars.fd"
 
 network:
-  mode: "nat-portfwd"
+  mode: "nat"
   model: "e1000e"
-  ports:
-    - host: 3390
-      guest: 3389
-      protocol: "tcp"
+  ports: [] # Optional hostfwd mappings when mode: "nat-portfwd"
 
 peripherals:
   audio: "intel-hda"
