@@ -4,7 +4,7 @@ import "fmt"
 
 var (
 	// Version defines the current SemVer release of UVM.
-	Version = "0.9.0"
+	Version = "0.9.1"
 
 	// GitCommit is injected at build time via -ldflags.
 	GitCommit = "dev"

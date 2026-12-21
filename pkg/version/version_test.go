@@ -16,7 +16,7 @@ func TestFullString(t *testing.T) {
 	GitCommit = "dev"
 	BuildDate = "unknown"
 	v := FullString()
-	if v != "uvm version 0.9.0" {
+	if v != "uvm version 0.9.1" {
 		t.Errorf("unexpected default version string: %s", v)
 	}
 

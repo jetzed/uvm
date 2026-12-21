@@ -5,6 +5,17 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.9.1] - 2026-12-22
+
+- **Fixed:**
+  - Restored complete verbatim Apache License 2.0 text (202 lines, including Appendix) in `LICENSE` while keeping attribution in `NOTICE`.
+  - Marked `.githooks/pre-commit` and `.githooks/commit-msg` executable (`100755`) for POSIX checkouts.
+  - Fixed cross-platform Windows path assumption in `TestCompileLinuxVenus3D` (`filepath.Join`).
+  - Resolved `golangci-lint` (`errcheck`, `revive`, `gosec`) findings across `pkg/` and `cmd/uvm/`, including `crypto/rand` usage, tighter directory/file modes (`0750`/`0600`), `ValidateMachineName` guard in `resolveVMDir`, `filepath.Rel` containment check on NVRAM destination copy, and narrow documented `//nolint:gosec` annotations for intentional user CLI paths.
+  - Synced `AGENTS.md`, `README.md`, `docs/architecture.md`, and `docs/implementation-plan.md` with the 4-level runtime layout, `Cache` path, `vm.schema.json`, `NOTICE`, and completed ADR-0013 items.
+- **Changed:**
+  - Updated `.github/workflows/ci.yml` to reuse `go run ./scripts/fmtcheck` and pin `golangci-lint` to `v2.16.0`.
+
 ## [0.9.0] - 2026-12-22
 
 - **Added:**
