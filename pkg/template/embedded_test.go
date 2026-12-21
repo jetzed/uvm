@@ -2,12 +2,12 @@ package template
 
 import (
 	"encoding/json"
+	"github.com/jetzed/uvm/pkg/compiler"
+	"github.com/jetzed/uvm/pkg/config"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"uvm/pkg/compiler"
-	"uvm/pkg/config"
 )
 
 func TestEmbeddedMinimalIsAgnosticAndValid(t *testing.T) {

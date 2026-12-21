@@ -2,9 +2,9 @@ package compiler
 
 import (
 	"fmt"
+	"github.com/jetzed/uvm/pkg/config"
 	"path/filepath"
 	"strings"
-	"uvm/pkg/config"
 )
 
 func compileStorage(cfg *config.VMConfig, runtimeShareDir string) ([]string, error) {

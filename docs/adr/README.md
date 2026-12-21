@@ -20,3 +20,4 @@ We follow the [MADR (Markdown Architecture Decision Records)](https://adr.github
 | [ADR-0010](0010-asset-selection-meta-dedup-portable-and-tty-choice.md) | Asset Selection, Per-Runtime Metadata Dedup, Portable Mode, and Explicit TTY Choice | 2026-12-21 | Accepted |
 | [ADR-0011](0011-four-level-runtime-path-with-asset-stem.md) | Four-Level Runtime Store Layout Including Asset Package Stem | 2026-12-21 | Accepted |
 | [ADR-0012](0012-vm-local-runtimes-and-cached-catalog.md) | VM-Local Runtimes, Per-Package Metadata, and Cached Runtime Catalog | 2026-12-21 | Accepted |
+| [ADR-0013](0013-module-identity-and-default-catalog.md) | Canonical Module Identity, Curated Catalog URL, and Pinned Supply Chain | 2026-12-22 | Accepted |

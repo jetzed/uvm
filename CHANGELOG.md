@@ -8,6 +8,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - **Added:**
+  - Curated external runtime catalog (`catalog/runtimes.json`) referenced by `runtime.DefaultCatalogURL` (overridable/disableable via `catalog_urls: []` in `config.yaml`) and `SECURITY.md` (ADR-0013).
   - VM-local runtime discovery (`<vmDir>/runtimes/` checked before shared store) and interactive install destination prompt (shared store vs. inside VM), plus cached runtime catalog (`runtime-catalog.json`, 7-day staleness tracking) and `uvm runtime update` / `uvm runtime list` commands (ADR-0012).
   - Optional `runtime_sources` and `catalog_urls` in lazy `config.yaml` (no hardcoded third-party repos in Go).
   - Optional `runtime.asset` (exact filename or glob), safe non-source `.zip` selection with explicit ambiguity errors, per-runtime `.uvm-meta.json` provenance files, and SHA-256 deduplication across releases (`pkg/runtime/meta.go`, ADR-0010).
@@ -17,6 +18,7 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Schema v2 contract validation (`config.SchemaVersion = "2"`) rejecting legacy schema `"1"`, missing runtimes, traversal segments, and invalid memory/disk sizes, formats, firmware, display, audio, pointer, keyboard, and port values.
   - Repository standards and automated gates: `AGENTS.md`, `Makefile`, `.editorconfig`, `.golangci.yml` (v2), `.githooks/`, `.github/dependabot.yml`, `.github/workflows/security-posture.yml`, tag-parity check in CI, and ADR-0006 through ADR-0008.
 - **Changed:**
+  - **Breaking:** Go module path migrated from `uvm` to `github.com/jetzed/uvm`; `gopkg.in/yaml.v3` migrated to `go.yaml.in/yaml/v3`; CI GitHub Actions pinned to exact 40-char commit SHAs; `LICENSE` expanded to full official Apache 2.0 text (ADR-0013).
   - **Breaking:** Runtime store layout expanded to 4 levels: `<runtimes>/<owner>/<repo>/<version>/<asset-stem>/` (ADR-0011) for package visibility and multi-asset collision safety across `pkg/runtime` and `pkg/doctor`.
   - **Breaking:** `runtime.flavor` now strictly requires `owner/repo`; flat-folder and silent system `PATH` fallbacks were removed from both `pkg/runtime` and `pkg/doctor` (ADR-0006, ADR-0010).
   - **Breaking:** `vm.yaml` schema bumped to `"2"` independently from CLI SemVer; `uvm create` now requires `<name>` and uses `--runtime` / `--runtime-version` / `-f` with zero hardcoded OS profiles or service ports (ADR-0001, ADR-0005, ADR-0007).

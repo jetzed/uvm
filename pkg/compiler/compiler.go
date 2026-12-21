@@ -2,9 +2,9 @@ package compiler
 
 import (
 	"fmt"
+	"github.com/jetzed/uvm/pkg/config"
 	"strconv"
 	"strings"
-	"uvm/pkg/config"
 )
 
 func escapeQEMUParam(val string) string {

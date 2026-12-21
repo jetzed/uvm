@@ -2,8 +2,8 @@ package compiler
 
 import (
 	"fmt"
+	"github.com/jetzed/uvm/pkg/config"
 	"strings"
-	"uvm/pkg/config"
 )
 
 func compilePeripherals(cfg *config.VMConfig) ([]string, error) {

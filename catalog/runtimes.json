@@ -1,0 +1,14 @@
+{
+  "schema": 1,
+  "updated_at": "2026-12-22",
+  "runtimes": [
+    {
+      "repo": "omacom/try-omarchy-windows",
+      "title": "WINQ-EMU (Try Omarchy build)",
+      "os": ["windows"],
+      "arch": ["x86_64"],
+      "recommended_asset": "winq-emu-*-portable.zip",
+      "notes": "Portable Windows QEMU build with Venus Vulkan 3D acceleration and WHPX support; publishes SHA-256 digests on GitHub Releases."
+    }
+  ]
+}

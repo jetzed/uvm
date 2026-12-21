@@ -2,12 +2,12 @@ package supervisor
 
 import (
 	"fmt"
+	"github.com/jetzed/uvm/pkg/config"
+	"github.com/jetzed/uvm/pkg/runtime"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
-	"uvm/pkg/config"
-	"uvm/pkg/runtime"
 )
 
 // EnsureRuntimeAssets safely initializes missing relative virtual disks and UEFI NVRAM

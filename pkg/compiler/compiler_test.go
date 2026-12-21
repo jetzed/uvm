@@ -1,9 +1,9 @@
 package compiler
 
 import (
+	"github.com/jetzed/uvm/pkg/config"
 	"strings"
 	"testing"
-	"uvm/pkg/config"
 )
 
 func boolPtr(b bool) *bool { return &b }

@@ -2,7 +2,7 @@ package compiler
 
 import (
 	"fmt"
-	"uvm/pkg/config"
+	"github.com/jetzed/uvm/pkg/config"
 )
 
 func compileAudio(cfg *config.VMConfig) ([]string, error) {

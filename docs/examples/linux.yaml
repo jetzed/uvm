@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jetzed/uvm/main/pkg/template/vm.schema.json
 # Minimal Linux Workstation Example (`vm.yaml` — Schema v2)
 # External reference example only (not embedded in the UVM binary).
 # For all optional fields (9p shared folders, webcam, raw CPU flags, UNIX QMP),

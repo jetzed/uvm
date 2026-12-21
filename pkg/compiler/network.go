@@ -2,8 +2,8 @@ package compiler
 
 import (
 	"fmt"
+	"github.com/jetzed/uvm/pkg/config"
 	"strings"
-	"uvm/pkg/config"
 )
 
 func compileNetwork(cfg *config.VMConfig) ([]string, error) {

@@ -9,6 +9,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"github.com/jetzed/uvm/pkg/config"
 	"io"
 	"net/http"
 	"os"
@@ -16,7 +17,6 @@ import (
 	"path/filepath"
 	"strings"
 	"time"
-	"uvm/pkg/config"
 )
 
 const (

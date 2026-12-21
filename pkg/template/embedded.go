@@ -3,9 +3,9 @@ package template
 import (
 	_ "embed"
 	"fmt"
+	"github.com/jetzed/uvm/pkg/config"
 	"strconv"
 	"strings"
-	"uvm/pkg/config"
 )
 
 //go:embed sample-minimal.yaml

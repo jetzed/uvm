@@ -7,6 +7,7 @@ import (
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
+	"github.com/jetzed/uvm/pkg/config"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -14,7 +15,6 @@ import (
 	goruntime "runtime"
 	"strings"
 	"testing"
-	"uvm/pkg/config"
 )
 
 func buildTestZip(t *testing.T, entries []struct {

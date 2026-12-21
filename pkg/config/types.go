@@ -53,7 +53,7 @@ type RuntimeConfig struct {
 type UserConfig struct {
 	DefaultRuntime RuntimeConfig `yaml:"default_runtime,omitempty"`
 	RuntimeSources []string      `yaml:"runtime_sources,omitempty"` // Extra "owner/repo" entries for `uvm runtime update`
-	CatalogURLs    []string      `yaml:"catalog_urls,omitempty"`    // Optional HTTPS URLs returning JSON runtime catalog entries
+	CatalogURLs    *[]string     `yaml:"catalog_urls,omitempty"`    // Optional HTTPS catalog URLs; explicit [] disables the default catalog
 }
 
 // HardwareConfig defines CPU and RAM allocations.

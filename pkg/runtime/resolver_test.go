@@ -1,12 +1,12 @@
 package runtime
 
 import (
+	"github.com/jetzed/uvm/pkg/config"
 	"net"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
 	"testing"
-	"uvm/pkg/config"
 )
 
 func TestAllocateFreePortInRangeAndCollectUsed(t *testing.T) {

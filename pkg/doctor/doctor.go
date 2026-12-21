@@ -2,12 +2,12 @@ package doctor
 
 import (
 	"fmt"
+	"github.com/jetzed/uvm/pkg/config"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strings"
-	"uvm/pkg/config"
 )
 
 // CheckResult represents an individual diagnostic check.

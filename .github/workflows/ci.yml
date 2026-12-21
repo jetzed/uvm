@@ -27,10 +27,10 @@ jobs:
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v7 # TODO(pin-sha)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Go
-        uses: actions/setup-go@v7 # TODO(pin-sha)
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: ${{ matrix.go }}
 
@@ -76,7 +76,7 @@ jobs:
       - name: Build Binary
         shell: bash
         run: |
-          LDFLAGS="-X uvm/pkg/version.GitCommit=${GITHUB_SHA} -X uvm/pkg/version.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          LDFLAGS="-X github.com/jetzed/uvm/pkg/version.GitCommit=${GITHUB_SHA} -X github.com/jetzed/uvm/pkg/version.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
           go build -v -ldflags "${LDFLAGS}" ./cmd/uvm
 
   lint:
@@ -85,14 +85,14 @@ jobs:
     timeout-minutes: 10
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v7 # TODO(pin-sha)
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
       - name: Set up Go
-        uses: actions/setup-go@v7 # TODO(pin-sha)
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
         with:
           go-version: "1.27"
 
       - name: Run golangci-lint
-        uses: golangci/golangci-lint-action@v9 # TODO(pin-sha)
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
           version: latest

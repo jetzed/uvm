@@ -2,13 +2,13 @@ package main
 
 import (
 	"fmt"
+	"github.com/jetzed/uvm/pkg/config"
+	"github.com/jetzed/uvm/pkg/runtime"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
 	"strings"
 	"time"
-	"uvm/pkg/config"
-	"uvm/pkg/runtime"
 )
 
 func handleRuntime(args []string) {
@@ -79,9 +79,9 @@ func handleRuntimeUpdate() {
 		fmt.Printf("[WARN] Ignoring user config: %v\n", err)
 	}
 
-	var catalogURLs []string
-	if userCfg != nil {
-		catalogURLs = userCfg.CatalogURLs
+	catalogURLs := []string{runtime.DefaultCatalogURL}
+	if userCfg != nil && userCfg.CatalogURLs != nil {
+		catalogURLs = *userCfg.CatalogURLs
 	}
 
 	repos := collectKnownRuntimeRepos(paths, userCfg)

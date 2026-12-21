@@ -2,13 +2,13 @@ package main
 
 import (
 	"bytes"
+	"github.com/jetzed/uvm/pkg/config"
 	"os"
 	"path/filepath"
 	"reflect"
 	goruntime "runtime"
 	"strings"
 	"testing"
-	"uvm/pkg/config"
 )
 
 func TestSeparatePositionalAndFlags(t *testing.T) {

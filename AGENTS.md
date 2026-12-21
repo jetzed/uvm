@@ -37,7 +37,7 @@ Review interval: 1 month
 ## 3. Invariants (Never Violate)
 
 - **Never** commit secrets, keys, state files, VM images, logs, `.pid`, or `.lock` files.
-- **Never** edit accepted ADRs (`0001`–`0012`); supersede with a new numbered ADR.
+- **Never** edit accepted ADRs (`0001`–`0013`); supersede with a new numbered ADR.
 - **Never** introduce OS-specific presets or hardcoded guest service ports into Go code or `pkg/template/sample-minimal.yaml` (ADR-0001, ADR-0005, ADR-0007).
 - **Never** fall back to flat `<flavor>-<version>` folders or system `PATH` when locating QEMU or `qemu-img` (ADR-0006).
 - **Never** extract downloaded runtime archives without verified SHA-256 checksums, HTTPS-only redirects, zip-slip/symlink/size guards, and atomic directory swap (ADR-0006).
@@ -63,9 +63,8 @@ Review interval: 1 month
 - **No `CODEOWNERS` yet:** awaiting explicit user-confirmed owners (never derived from git config).
 - **No containers / deployment pipelines:** N/A (single portable CLI binary).
 - **No remote template catalog downloader yet:** deferred (see `docs/templates.md`).
-- **Pending online follow-ups (ADR-0008):**
-  - Replace `# TODO(pin-sha)` tags in `.github/workflows/*.yml` with exact 40-char commit SHAs.
-  - Migrate deprecated `gopkg.in/yaml.v3` to `go.yaml.in/yaml/v3`.
+- **Pending online follow-ups (ADR-0008 / ADR-0013):**
+  - Verify live raw GitHub URLs (`catalog/runtimes.json` and `vm.schema.json`) after first push to `jetzed/uvm`.
 
 ## 7. Standards Review Procedure
 

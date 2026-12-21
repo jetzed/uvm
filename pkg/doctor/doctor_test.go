@@ -2,11 +2,11 @@ package doctor
 
 import (
 	"errors"
+	"github.com/jetzed/uvm/pkg/config"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
-	"uvm/pkg/config"
 )
 
 func TestRunDiagnosticsHypervisors(t *testing.T) {

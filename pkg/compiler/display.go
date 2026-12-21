@@ -2,7 +2,7 @@ package compiler
 
 import (
 	"fmt"
-	"uvm/pkg/config"
+	"github.com/jetzed/uvm/pkg/config"
 )
 
 func compileDisplay(cfg *config.VMConfig) ([]string, error) {

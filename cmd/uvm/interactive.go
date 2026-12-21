@@ -3,16 +3,16 @@ package main
 import (
 	"bufio"
 	"fmt"
+	"github.com/jetzed/uvm/pkg/config"
+	"github.com/jetzed/uvm/pkg/runtime"
 	"io"
 	"os"
 	"path/filepath"
 	"strconv"
 	"strings"
 	"time"
-	"uvm/pkg/config"
-	"uvm/pkg/runtime"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 func isTerminal(f *os.File) bool {

@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jetzed/uvm/main/pkg/template/vm.schema.json
 # UVM Minimal Fallback Configuration (Schema v2)
 # Neutral, OS-agnostic baseline embedded per ADR-0001.
 # Customize hardware, acceleration, graphics, ISOs, and port forwards directly in this file.

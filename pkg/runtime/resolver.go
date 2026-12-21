@@ -2,6 +2,7 @@ package runtime
 
 import (
 	"fmt"
+	"github.com/jetzed/uvm/pkg/config"
 	"math/rand"
 	"net"
 	"os"
@@ -12,7 +13,6 @@ import (
 	"strconv"
 	"strings"
 	"time"
-	"uvm/pkg/config"
 )
 
 const (

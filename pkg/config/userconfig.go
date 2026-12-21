@@ -7,7 +7,7 @@ import (
 	"runtime"
 	"strings"
 
-	"gopkg.in/yaml.v3"
+	"go.yaml.in/yaml/v3"
 )
 
 // GetUserConfigPath returns the optional global config.yaml path for the current OS.
@@ -55,9 +55,11 @@ func LoadUserConfig(path string) (*UserConfig, error) {
 			return nil, fmt.Errorf("invalid runtime_sources entry in %s: %w", path, err)
 		}
 	}
-	for _, u := range uc.CatalogURLs {
-		if !strings.HasPrefix(strings.TrimSpace(u), "https://") {
-			return nil, fmt.Errorf("invalid catalog_urls entry %q in %s: must use https://", u, path)
+	if uc.CatalogURLs != nil {
+		for _, u := range *uc.CatalogURLs {
+			if !strings.HasPrefix(strings.TrimSpace(u), "https://") {
+				return nil, fmt.Errorf("invalid catalog_urls entry %q in %s: must use https://", u, path)
+			}
 		}
 	}
 	return &uc, nil

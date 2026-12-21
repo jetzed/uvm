@@ -3,6 +3,13 @@ package main
 import (
 	"flag"
 	"fmt"
+	"github.com/jetzed/uvm/pkg/compiler"
+	"github.com/jetzed/uvm/pkg/config"
+	"github.com/jetzed/uvm/pkg/doctor"
+	"github.com/jetzed/uvm/pkg/runtime"
+	"github.com/jetzed/uvm/pkg/supervisor"
+	"github.com/jetzed/uvm/pkg/template"
+	"github.com/jetzed/uvm/pkg/version"
 	"io"
 	"net"
 	"os"
@@ -11,13 +18,6 @@ import (
 	goruntime "runtime"
 	"strconv"
 	"strings"
-	"uvm/pkg/compiler"
-	"uvm/pkg/config"
-	"uvm/pkg/doctor"
-	"uvm/pkg/runtime"
-	"uvm/pkg/supervisor"
-	"uvm/pkg/template"
-	"uvm/pkg/version"
 )
 
 func main() {

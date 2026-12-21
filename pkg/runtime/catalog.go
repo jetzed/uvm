@@ -3,6 +3,7 @@ package runtime
 import (
 	"encoding/json"
 	"fmt"
+	"github.com/jetzed/uvm/pkg/config"
 	"io"
 	"net/http"
 	"os"
@@ -10,7 +11,6 @@ import (
 	"sort"
 	"strings"
 	"time"
-	"uvm/pkg/config"
 )
 
 const (
@@ -18,6 +18,9 @@ const (
 	CatalogFileName = "runtime-catalog.json"
 	// DefaultCatalogRefreshInterval defines the 7-day periodic staleness threshold.
 	DefaultCatalogRefreshInterval = 7 * 24 * time.Hour
+	// DefaultCatalogURL points to the repository's curated external runtime catalog.
+	// Override or disable it by setting catalog_urls in config.yaml (catalog_urls: []).
+	DefaultCatalogURL = "https://raw.githubusercontent.com/jetzed/uvm/main/catalog/runtimes.json"
 )
 
 // CatalogAsset records a downloadable runtime archive discovered for a release.
@@ -123,7 +126,10 @@ type CatalogRefreshInput struct {
 }
 
 type externalCatalogDoc struct {
-	Repos []string `json:"repos"`
+	Repos    []string `json:"repos"`
+	Runtimes []struct {
+		Repo string `json:"repo"`
+	} `json:"runtimes"`
 }
 
 // RefreshCatalog queries GitHub Releases for all known repos (plus optional external
@@ -251,7 +257,13 @@ func fetchExternalCatalogRepos(opts installerOptions, url string) ([]string, err
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxChecksumDocSize)).Decode(&doc); err != nil {
 		return nil, err
 	}
-	return doc.Repos, nil
+	repos := append([]string{}, doc.Repos...)
+	for _, rt := range doc.Runtimes {
+		if strings.TrimSpace(rt.Repo) != "" {
+			repos = append(repos, rt.Repo)
+		}
+	}
+	return repos, nil
 }
 
 func appendUnique(list []string, item string) []string {

@@ -1,3 +1,4 @@
+# yaml-language-server: $schema=https://raw.githubusercontent.com/jetzed/uvm/main/pkg/template/vm.schema.json
 # Minimal Windows 10/11 Example (`vm.yaml` — Schema v2)
 # External reference example only (not embedded in the UVM binary).
 # Uses inbox drivers (NVMe + e1000e + VGA) for zero-driver installation.

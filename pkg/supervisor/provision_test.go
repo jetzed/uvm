@@ -1,13 +1,13 @@
 package supervisor
 
 import (
+	"github.com/jetzed/uvm/pkg/config"
+	"github.com/jetzed/uvm/pkg/runtime"
 	"os"
 	"path/filepath"
 	goruntime "runtime"
 	"strings"
 	"testing"
-	"uvm/pkg/config"
-	"uvm/pkg/runtime"
 )
 
 func TestEnsureRuntimeAssetsDryRunDoesNotWrite(t *testing.T) {

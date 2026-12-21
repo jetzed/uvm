@@ -2,9 +2,9 @@ package compiler
 
 import (
 	"fmt"
+	"github.com/jetzed/uvm/pkg/config"
 	"runtime"
 	"strings"
-	"uvm/pkg/config"
 )
 
 // ResolveAccelBackend selects the QEMU -accel driver from config or host OS.

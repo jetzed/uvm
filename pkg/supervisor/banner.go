@@ -2,8 +2,8 @@ package supervisor
 
 import (
 	"fmt"
+	"github.com/jetzed/uvm/pkg/config"
 	"strings"
-	"uvm/pkg/config"
 )
 
 // PrintHardwareBanner displays a structured hardware summary before launch.
