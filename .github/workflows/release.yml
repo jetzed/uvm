@@ -1,0 +1,183 @@
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: "Existing SemVer git tag to build and publish (e.g. v0.9.1)"
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.inputs.tag || github.ref_name }}
+  cancel-in-progress: false
+
+jobs:
+  release:
+    name: Build, Attest & Publish Release
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: write
+      id-token: write
+      attestations: write
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Resolve tag and verify parity
+        id: meta
+        env:
+          GH_TOKEN: ${{ github.token }}
+          EVENT_NAME: ${{ github.event_name }}
+          INPUT_TAG: ${{ github.event.inputs.tag }}
+          REF_NAME: ${{ github.ref_name }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$EVENT_NAME" == "workflow_dispatch" ]]; then
+            TAG="$INPUT_TAG"
+          else
+            TAG="$REF_NAME"
+          fi
+
+          if [[ ! "$TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+(-[0-9A-Za-z.-]+)?$ ]]; then
+            echo "Invalid SemVer release tag: $TAG"
+            exit 1
+          fi
+
+          git rev-parse --verify "refs/tags/$TAG" >/dev/null
+          git checkout --detach "refs/tags/$TAG"
+
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            echo "GitHub Release $TAG already exists; refusing to overwrite."
+            exit 1
+          fi
+
+          TAG_VER="${TAG#v}"
+          CODE_VER="$(sed -n 's/^[[:space:]]*Version = "\([^"]*\)".*/\1/p' pkg/version/version.go)"
+          if [[ "$TAG_VER" != "$CODE_VER" ]]; then
+            echo "Tag version ($TAG_VER) does not match pkg/version/version.go ($CODE_VER)"
+            exit 1
+          fi
+          if ! grep -q "^## \[$TAG_VER\]" CHANGELOG.md; then
+            echo "Version $TAG_VER is missing from CHANGELOG.md"
+            exit 1
+          fi
+
+          COMMIT="$(git rev-parse HEAD)"
+          BUILD_DATE="$(date -u +%Y-%m-%dT%H:%M:%SZ)"
+          PRERELEASE="false"
+          if [[ "$TAG_VER" == *-* ]]; then
+            PRERELEASE="true"
+          fi
+
+          {
+            echo "tag=$TAG"
+            echo "version=$TAG_VER"
+            echo "commit=$COMMIT"
+            echo "build_date=$BUILD_DATE"
+            echo "prerelease=$PRERELEASE"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Set up Go
+        uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: "1.27"
+
+      - name: Verify modules and run tests
+        run: |
+          go mod verify
+          go test -race ./...
+
+      - name: Build cross-platform release archives and SHA256SUMS
+        env:
+          TAG: ${{ steps.meta.outputs.tag }}
+          COMMIT: ${{ steps.meta.outputs.commit }}
+          BUILD_DATE: ${{ steps.meta.outputs.build_date }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          rm -rf dist stage
+          mkdir -p dist
+
+          LDFLAGS="-s -w -X github.com/jetzed/uvm/pkg/version.GitCommit=${COMMIT} -X github.com/jetzed/uvm/pkg/version.BuildDate=${BUILD_DATE}"
+          TARGETS=(
+            "windows amd64 .exe zip"
+            "windows arm64 .exe zip"
+            "linux amd64 '' tar"
+            "linux arm64 '' tar"
+            "darwin amd64 '' tar"
+            "darwin arm64 '' tar"
+          )
+
+          for entry in "${TARGETS[@]}"; do
+            read -r GOOS GOARCH EXT ARCHIVE <<< "$entry"
+            if [[ "$EXT" == "''" ]]; then
+              EXT=""
+            fi
+            PKG="uvm-${TAG}-${GOOS}-${GOARCH}"
+            STAGE="stage/${PKG}"
+            mkdir -p "$STAGE"
+
+            CGO_ENABLED=0 GOOS="$GOOS" GOARCH="$GOARCH" \
+              go build -trimpath -ldflags "$LDFLAGS" -o "${STAGE}/uvm${EXT}" ./cmd/uvm
+
+            cp LICENSE NOTICE README.md "$STAGE/"
+
+            if [[ "$ARCHIVE" == "zip" ]]; then
+              (cd stage && zip -q -r "../dist/${PKG}.zip" "$PKG")
+            else
+              tar -C stage -czf "dist/${PKG}.tar.gz" "$PKG"
+            fi
+          done
+
+          (cd dist && sha256sum uvm-*.zip uvm-*.tar.gz > SHA256SUMS)
+          ls -lh dist/
+          cat dist/SHA256SUMS
+
+      - name: Extract release notes from CHANGELOG.md
+        env:
+          TAG_VER: ${{ steps.meta.outputs.version }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          awk -v ver="$TAG_VER" '
+            index($0, "## [" ver "]") == 1 { in_sec = 1; next }
+            in_sec && /^## \[/ { exit }
+            in_sec { print }
+          ' CHANGELOG.md > release-notes.md
+
+          if [[ ! -s release-notes.md ]]; then
+            echo "Extracted release notes for $TAG_VER are empty."
+            exit 1
+          fi
+          cat release-notes.md
+
+      - name: Attest build provenance
+        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
+        with:
+          subject-path: dist/*
+
+      - name: Publish GitHub Release
+        env:
+          GH_TOKEN: ${{ github.token }}
+          TAG: ${{ steps.meta.outputs.tag }}
+          PRERELEASE: ${{ steps.meta.outputs.prerelease }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          FLAGS=(--title "$TAG" --notes-file release-notes.md --verify-tag)
+          if [[ "$PRERELEASE" == "true" ]]; then
+            FLAGS+=(--prerelease)
+          fi
+          gh release create "$TAG" dist/* "${FLAGS[@]}"
