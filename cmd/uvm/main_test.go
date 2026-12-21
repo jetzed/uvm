@@ -130,7 +130,7 @@ func TestSelectRuntimeInteractiveAndUpdateYAML(t *testing.T) {
 	if goruntime.GOOS == "windows" {
 		suffix = ".exe"
 	}
-	rtBin := filepath.Join(runtimes, "omacom", "try-omarchy-windows", "v1.0.0", "bin")
+	rtBin := filepath.Join(runtimes, "omacom", "try-omarchy-windows", "v1.0.0", "winq-emu-alpha10-portable", "bin")
 	if err := os.MkdirAll(rtBin, 0755); err != nil {
 		t.Fatal(err)
 	}

@@ -134,14 +134,14 @@ func ensureRuntimeWithOptions(cfg *config.VMConfig, opts installerOptions) (*Env
 		}
 	}
 
-	targetDir, err := ResolveRuntimeDir(opts.runtimesBase, cfg.Runtime.Flavor, resolvedVer)
-	if err != nil {
-		return nil, err
-	}
-
 	asset, err := pickZipAsset(rel.Assets, cfg.Runtime.Asset)
 	if err != nil {
 		return nil, fmt.Errorf("failed to select runtime archive in %s/%s@%s: %w", owner, repo, rel.TagName, err)
+	}
+
+	targetDir, err := ResolveRuntimeAssetDir(opts.runtimesBase, cfg.Runtime.Flavor, resolvedVer, asset.Name)
+	if err != nil {
+		return nil, err
 	}
 
 	expectedSHA, err := resolveAssetSHA256(opts, rel.Assets, asset)

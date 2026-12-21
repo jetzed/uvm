@@ -150,8 +150,8 @@ func checkHypervisor(d doctorDeps) CheckResult {
 	}
 }
 
-// checkQEMUAvailability scans strictly the 3-level isolated runtime store
-// (<runtimes>/<owner>/<repo>/<version>) with no flat-folder or PATH fallback.
+// checkQEMUAvailability scans strictly the 4-level isolated runtime store
+// (<runtimes>/<owner>/<repo>/<version>/<asset-stem>) with no flat-folder or PATH fallback.
 func checkQEMUAvailability(d doctorDeps) []CheckResult {
 	suffix := ""
 	if d.goos == "windows" {
@@ -185,13 +185,23 @@ func checkQEMUAvailability(d doctorDeps) []CheckResult {
 					if !ver.IsDir() {
 						continue
 					}
-					rtDir := filepath.Join(repoDir, ver.Name())
-					label := fmt.Sprintf("%s/%s@%s", owner.Name(), repo.Name(), ver.Name())
-					if findBinaryInDir(rtDir, []string{"qemu-system-x86_64" + suffix, "qemu-system-aarch64" + suffix}) != "" {
-						foundRuntimes = append(foundRuntimes, label)
+					verDir := filepath.Join(repoDir, ver.Name())
+					assets, err := os.ReadDir(verDir)
+					if err != nil {
+						continue
 					}
-					if detectedQemuImg == "" {
-						detectedQemuImg = findBinaryInDir(rtDir, []string{"qemu-img" + suffix})
+					for _, asset := range assets {
+						if !asset.IsDir() || strings.EqualFold(asset.Name(), "bin") {
+							continue
+						}
+						rtDir := filepath.Join(verDir, asset.Name())
+						label := fmt.Sprintf("%s/%s@%s (%s)", owner.Name(), repo.Name(), ver.Name(), asset.Name())
+						if findBinaryInDir(rtDir, []string{"qemu-system-x86_64" + suffix, "qemu-system-aarch64" + suffix}) != "" {
+							foundRuntimes = append(foundRuntimes, label)
+						}
+						if detectedQemuImg == "" {
+							detectedQemuImg = findBinaryInDir(rtDir, []string{"qemu-img" + suffix})
+						}
 					}
 				}
 			}
@@ -209,7 +219,7 @@ func checkQEMUAvailability(d doctorDeps) []CheckResult {
 		emuResult = CheckResult{
 			Component: "QEMU Emulator",
 			Status:    "WARN",
-			Details:   fmt.Sprintf("No isolated runtime found under %s/<owner>/<repo>/<version>", d.paths.Runtimes),
+			Details:   fmt.Sprintf("No isolated runtime found under %s/<owner>/<repo>/<version>/<asset-stem>", d.paths.Runtimes),
 		}
 	}
 

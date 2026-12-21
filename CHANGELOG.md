@@ -15,7 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - Schema v2 contract validation (`config.SchemaVersion = "2"`) rejecting legacy schema `"1"`, missing runtimes, traversal segments, and invalid memory/disk sizes, formats, firmware, display, audio, pointer, keyboard, and port values.
   - Repository standards and automated gates: `AGENTS.md`, `Makefile`, `.editorconfig`, `.golangci.yml` (v2), `.githooks/`, `.github/dependabot.yml`, `.github/workflows/security-posture.yml`, tag-parity check in CI, and ADR-0006 through ADR-0008.
 - **Changed:**
-  - **Breaking:** `runtime.flavor` now strictly requires `owner/repo` stored under `<runtimes>/<owner>/<repo>/<version>/`; flat-folder and system `PATH` fallbacks were removed from both `pkg/runtime` and `pkg/doctor` (ADR-0006).
+  - **Breaking:** Runtime store layout expanded to 4 levels: `<runtimes>/<owner>/<repo>/<version>/<asset-stem>/` (ADR-0011) for package visibility and multi-asset collision safety across `pkg/runtime` and `pkg/doctor`.
+  - **Breaking:** `runtime.flavor` now strictly requires `owner/repo`; flat-folder and silent system `PATH` fallbacks were removed from both `pkg/runtime` and `pkg/doctor` (ADR-0006, ADR-0010).
   - **Breaking:** `vm.yaml` schema bumped to `"2"` independently from CLI SemVer; `uvm create` now requires `<name>` and uses `--runtime` / `--runtime-version` / `-f` with zero hardcoded OS profiles or service ports (ADR-0001, ADR-0005, ADR-0007).
   - Windows `uvm setup` install path moved to `%LOCALAPPDATA%\Programs\uvm\` (`FOLDERID_UserProgramFiles`), with atomic binary replacement and environment-variable-based user `PATH` registration.
   - Windows default VM store moved to `%USERPROFILE%\uvm\machines\` (visible user data outside `AppData` and OneDrive-backed `Documents`; see ADR-0009), keeping runtimes and cache under `%LOCALAPPDATA%\uvm\`.

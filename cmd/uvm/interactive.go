@@ -29,6 +29,7 @@ type runtimeChoice struct {
 	exec   string
 	flavor string
 	ver    string
+	asset  string
 	custom bool
 }
 
@@ -45,15 +46,17 @@ func selectRuntimeInteractive(
 	var choices []runtimeChoice
 
 	for _, rt := range runtime.ListInstalledRuntimes(runtimesBase, cfg.Machine.Arch) {
-		label := fmt.Sprintf("[installed] %s/%s@%s", rt.Owner, rt.Repo, rt.Version)
+		assetLabel := rt.AssetStem
 		if rt.Meta != nil && rt.Meta.Asset != "" {
-			label += " (" + rt.Meta.Asset + ")"
+			assetLabel = rt.Meta.Asset
 		}
+		label := fmt.Sprintf("[installed] %s/%s@%s (%s)", rt.Owner, rt.Repo, rt.Version, assetLabel)
 		choices = append(choices, runtimeChoice{
 			label:  label,
 			exec:   rt.Env.QemuExe,
 			flavor: rt.Owner + "/" + rt.Repo,
 			ver:    rt.Version,
+			asset:  assetLabel,
 		})
 	}
 
@@ -129,7 +132,7 @@ func selectRuntimeInteractive(
 		}
 	} else {
 		if chosen.flavor != "" && chosen.ver != "" {
-			selectedRT = config.RuntimeConfig{Flavor: chosen.flavor, Version: chosen.ver}
+			selectedRT = config.RuntimeConfig{Flavor: chosen.flavor, Version: chosen.ver, Asset: chosen.asset}
 		} else {
 			selectedRT = config.RuntimeConfig{Executable: chosen.exec}
 		}

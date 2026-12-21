@@ -101,24 +101,33 @@ func TestResolveEnvironmentStrictStoreAndOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 
+	// 3-level legacy directory (missing <asset-stem>) must be ignored.
+	threeLevelBin := filepath.Join(runtimes, "cmspam", "winq-emu", "alpha10", "bin")
+	if err := os.MkdirAll(threeLevelBin, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(threeLevelBin, "qemu-system-x86_64"+suffix), []byte("3lvl"), 0755); err != nil {
+		t.Fatal(err)
+	}
+
 	cfg := &config.VMConfig{
 		Machine: config.MachineConfig{Arch: "x86_64"},
 		Runtime: config.RuntimeConfig{Flavor: "cmspam/winq-emu", Version: "alpha10"},
 	}
 	if _, err := resolveEnvironmentIn(cfg, runtimes); err == nil {
-		t.Fatal("expected flat legacy folder to be ignored")
+		t.Fatal("expected flat and 3-level legacy folders to be ignored")
 	}
 
-	// Proper 3-level repo-scoped directory resolves cleanly.
-	repoBin := filepath.Join(runtimes, "cmspam", "winq-emu", "alpha10", "bin")
-	if err := os.MkdirAll(repoBin, 0755); err != nil {
+	// Proper 4-level repo/version/asset-stem directory resolves cleanly.
+	pkgBin := filepath.Join(runtimes, "cmspam", "winq-emu", "alpha10", "winq-emu-alpha10-portable", "bin")
+	if err := os.MkdirAll(pkgBin, 0755); err != nil {
 		t.Fatal(err)
 	}
-	qemuPath := filepath.Join(repoBin, "qemu-system-x86_64"+suffix)
+	qemuPath := filepath.Join(pkgBin, "qemu-system-x86_64"+suffix)
 	if err := os.WriteFile(qemuPath, []byte("qemu"), 0755); err != nil {
 		t.Fatal(err)
 	}
-	imgPath := filepath.Join(repoBin, "qemu-img"+suffix)
+	imgPath := filepath.Join(pkgBin, "qemu-img"+suffix)
 	if err := os.WriteFile(imgPath, []byte("img"), 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -129,6 +138,23 @@ func TestResolveEnvironmentStrictStoreAndOverride(t *testing.T) {
 	}
 	if env.QemuExe != qemuPath || env.QemuImg != imgPath {
 		t.Errorf("unexpected resolved env: %+v", env)
+	}
+
+	// Second package under the same version triggers ambiguity unless runtime.asset is set.
+	pkg2Bin := filepath.Join(runtimes, "cmspam", "winq-emu", "alpha10", "winq-emu-alt", "bin")
+	if err := os.MkdirAll(pkg2Bin, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(pkg2Bin, "qemu-system-x86_64"+suffix), []byte("alt"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := resolveEnvironmentIn(cfg, runtimes); err == nil {
+		t.Fatal("expected ambiguity error when multiple asset-stem dirs exist")
+	}
+	cfg.Runtime.Asset = "winq-emu-alt.zip"
+	envAlt, err := resolveEnvironmentIn(cfg, runtimes)
+	if err != nil || envAlt.QemuExe != filepath.Join(pkg2Bin, "qemu-system-x86_64"+suffix) {
+		t.Fatalf("expected runtime.asset to select winq-emu-alt, got (%+v, %v)", envAlt, err)
 	}
 
 	// Missing explicit executable must fail instead of falling through.

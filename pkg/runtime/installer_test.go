@@ -104,8 +104,8 @@ func TestEnsureRuntimeVerifiedViaAPIDigestAndLatestReuse(t *testing.T) {
 	if err != nil {
 		t.Fatalf("ensureRuntimeWithOptions failed: %v", err)
 	}
-	if !strings.Contains(env.QemuExe, filepath.Join("owner", "repo", "v1.2.3")) {
-		t.Errorf("expected latest to resolve to v1.2.3 dir, got %s", env.QemuExe)
+	if !strings.Contains(env.QemuExe, filepath.Join("owner", "repo", "v1.2.3", "emu-portable")) {
+		t.Errorf("expected latest to resolve to 4-level v1.2.3/emu-portable dir, got %s", env.QemuExe)
 	}
 	if downloadHits != 1 {
 		t.Errorf("expected 1 download, got %d", downloadHits)
@@ -390,7 +390,7 @@ func TestEnsureRuntimeDeduplicatesBySHA256AcrossReleases(t *testing.T) {
 	if _, err := ensureRuntimeWithOptions(cfg1, opts); err != nil {
 		t.Fatalf("v1.0.0 install failed: %v", err)
 	}
-	meta, err := ReadRuntimeMeta(filepath.Join(runtimes, "owner", "repo", "v1.0.0"))
+	meta, err := ReadRuntimeMeta(filepath.Join(runtimes, "owner", "repo", "v1.0.0", "winq-emu-alpha10-portable"))
 	if err != nil || meta == nil || meta.SHA256 != sha256Hex(zipData) || meta.Asset != "winq-emu-alpha10-portable.zip" {
 		t.Fatalf("unexpected .uvm-meta.json: (%+v, %v)", meta, err)
 	}
@@ -407,7 +407,7 @@ func TestEnsureRuntimeDeduplicatesBySHA256AcrossReleases(t *testing.T) {
 	if downloadHits != 1 {
 		t.Errorf("expected 1 total download due to SHA-256 dedup, got %d", downloadHits)
 	}
-	if !strings.Contains(env2.QemuExe, filepath.Join("owner", "repo", "v1.0.0")) {
-		t.Errorf("expected reused v1.0.0 path, got %s", env2.QemuExe)
+	if !strings.Contains(env2.QemuExe, filepath.Join("owner", "repo", "v1.0.0", "winq-emu-alpha10-portable")) {
+		t.Errorf("expected reused 4-level v1.0.0/winq-emu-alpha10-portable path, got %s", env2.QemuExe)
 	}
 }

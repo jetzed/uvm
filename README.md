@@ -22,7 +22,7 @@
 | Component | Windows | Linux / macOS |
 | :-------- | :------ | :------------ |
 | **CLI Binary (`uvm setup`)** | `%LOCALAPPDATA%\Programs\uvm\` (`FOLDERID_UserProgramFiles`) | `$XDG_BIN_HOME` (default `~/.local/bin/`) |
-| **Runtimes** | `%LOCALAPPDATA%\uvm\runtimes\<owner>\<repo>\<version>\` | `$XDG_DATA_HOME/uvm/runtimes/<owner>/<repo>/<version>/` |
+| **Runtimes** | `%LOCALAPPDATA%\uvm\runtimes\<owner>\<repo>\<version>\<asset-stem>\` | `$XDG_DATA_HOME/uvm/runtimes/<owner>/<repo>/<version>/<asset-stem>/` |
 | **Machines** | `%USERPROFILE%\uvm\machines\<vm-name>\` | `$XDG_DATA_HOME/uvm/machines/<vm-name>/` |
 
 ---

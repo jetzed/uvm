@@ -6,6 +6,7 @@ import (
 	"net"
 	"os"
 	"os/exec"
+	"path"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -38,7 +39,18 @@ func ParseRepoFlavor(flavor string) (string, string, error) {
 	return config.ParseRepoFlavor(flavor)
 }
 
-// ResolveRuntimeDir returns the strict isolated path <runtimes>/<owner>/<repo>/<version>
+// AssetStem returns the directory-safe package stem from a release archive filename
+// (for example, "winq-emu-alpha10-portable.zip" -> "winq-emu-alpha10-portable").
+func AssetStem(assetName string) string {
+	name := strings.TrimSpace(assetName)
+	lower := strings.ToLower(name)
+	if strings.HasSuffix(lower, ".zip") {
+		return name[:len(name)-4]
+	}
+	return name
+}
+
+// ResolveRuntimeDir returns the isolated release directory <runtimes>/<owner>/<repo>/<version>
 // and verifies it stays contained within runtimesBase.
 func ResolveRuntimeDir(runtimesBase, flavor, version string) (string, error) {
 	owner, repo, err := config.ParseRepoFlavor(flavor)
@@ -63,6 +75,33 @@ func ResolveRuntimeDir(runtimesBase, flavor, version string) (string, error) {
 		return "", fmt.Errorf("resolved runtime path %q escapes runtimes store %q", targetAbs, baseAbs)
 	}
 	return filepath.Join(runtimesBase, owner, repo, ver), nil
+}
+
+// ResolveRuntimeAssetDir returns the 4-level isolated runtime package directory
+// <runtimes>/<owner>/<repo>/<version>/<asset-stem> and verifies containment.
+func ResolveRuntimeAssetDir(runtimesBase, flavor, version, assetName string) (string, error) {
+	verDir, err := ResolveRuntimeDir(runtimesBase, flavor, version)
+	if err != nil {
+		return "", err
+	}
+	stem := AssetStem(assetName)
+	if err := config.ValidatePathSegment("asset", stem); err != nil {
+		return "", err
+	}
+	baseAbs, err := filepath.Abs(runtimesBase)
+	if err != nil {
+		return "", fmt.Errorf("invalid runtimes base path %q: %w", runtimesBase, err)
+	}
+	targetAbs := filepath.Join(verDir, stem)
+	targetAbs, err = filepath.Abs(targetAbs)
+	if err != nil {
+		return "", fmt.Errorf("invalid runtime asset path: %w", err)
+	}
+	rel, err := filepath.Rel(baseAbs, targetAbs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return "", fmt.Errorf("resolved runtime asset path %q escapes runtimes store %q", targetAbs, baseAbs)
+	}
+	return filepath.Join(verDir, stem), nil
 }
 
 // ResolveEnvironment locates emulator binaries strictly via explicit runtime.executable
@@ -113,6 +152,31 @@ func FindSystemQEMUs(arch string) []string {
 	return []string{p}
 }
 
+func assetDirMatches(dirName string, meta *RuntimeMeta, pattern string) bool {
+	pat := strings.ToLower(strings.TrimSpace(pattern))
+	if pat == "" {
+		return true
+	}
+	patStem := strings.ToLower(AssetStem(pat))
+	lowerDir := strings.ToLower(dirName)
+	if lowerDir == pat || lowerDir == patStem {
+		return true
+	}
+	if ok, err := path.Match(patStem, lowerDir); err == nil && ok {
+		return true
+	}
+	if meta != nil && meta.Asset != "" {
+		lowerAsset := strings.ToLower(meta.Asset)
+		if lowerAsset == pat {
+			return true
+		}
+		if ok, err := path.Match(pat, lowerAsset); err == nil && ok {
+			return true
+		}
+	}
+	return false
+}
+
 func resolveEnvironmentIn(cfg *config.VMConfig, runtimesBase string) (*Environment, error) {
 	// 1. Explicit executable override if provided
 	if cfg.Runtime.Executable != "" {
@@ -126,18 +190,53 @@ func resolveEnvironmentIn(cfg *config.VMConfig, runtimesBase string) (*Environme
 		return buildEnvFromBinary(cfg.Runtime.Executable), nil
 	}
 
-	// 2. Strict repo-scoped isolated runtime store (<runtimes>/<owner>/<repo>/<version>)
-	runtimeDir, err := ResolveRuntimeDir(runtimesBase, cfg.Runtime.Flavor, cfg.Runtime.Version)
+	// 2. Strict 4-level isolated store (<runtimes>/<owner>/<repo>/<version>/<asset-stem>)
+	verDir, err := ResolveRuntimeDir(runtimesBase, cfg.Runtime.Flavor, cfg.Runtime.Version)
 	if err != nil {
 		return nil, err
 	}
 
-	if env := findQemuEnvInDir(runtimeDir, cfg.Machine.Arch); env != nil {
-		return env, nil
+	entries, err := os.ReadDir(verDir)
+	if err != nil {
+		return nil, fmt.Errorf("emulator runtime not found for %s@%s at %s",
+			cfg.Runtime.Flavor, cfg.Runtime.Version, verDir)
 	}
 
-	return nil, fmt.Errorf("emulator runtime not found for %s@%s at %s",
-		cfg.Runtime.Flavor, cfg.Runtime.Version, runtimeDir)
+	type match struct {
+		name string
+		env  *Environment
+	}
+	var matches []match
+	for _, entry := range entries {
+		if !entry.IsDir() || strings.EqualFold(entry.Name(), "bin") {
+			continue
+		}
+		assetDir := filepath.Join(verDir, entry.Name())
+		env := findQemuEnvInDir(assetDir, cfg.Machine.Arch)
+		if env == nil {
+			continue
+		}
+		meta, _ := ReadRuntimeMeta(assetDir)
+		if !assetDirMatches(entry.Name(), meta, cfg.Runtime.Asset) {
+			continue
+		}
+		matches = append(matches, match{name: entry.Name(), env: env})
+	}
+
+	if len(matches) == 1 {
+		return matches[0].env, nil
+	}
+	if len(matches) > 1 {
+		var names []string
+		for _, m := range matches {
+			names = append(names, m.name)
+		}
+		return nil, fmt.Errorf("multiple runtime packages found for %s@%s (%s); set runtime.asset in vm.yaml",
+			cfg.Runtime.Flavor, cfg.Runtime.Version, strings.Join(names, ", "))
+	}
+
+	return nil, fmt.Errorf("emulator runtime not found for %s@%s at %s/<asset-stem>",
+		cfg.Runtime.Flavor, cfg.Runtime.Version, verDir)
 }
 
 func buildEnvFromBinary(binPath string) *Environment {

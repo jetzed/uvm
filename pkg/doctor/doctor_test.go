@@ -141,8 +141,8 @@ func TestRunDiagnosticsStrictRepoScopedStore(t *testing.T) {
 		}
 	}
 
-	// Proper 3-level <owner>/<repo>/<version> layout IS detected.
-	rtBin := filepath.Join(runtimesRoot, "cmspam", "winq-emu", "alpha10", "bin")
+	// Proper 4-level <owner>/<repo>/<version>/<asset-stem> layout IS detected.
+	rtBin := filepath.Join(runtimesRoot, "omacom", "try-omarchy-windows", "v1.0.0", "winq-emu-alpha10-portable", "bin")
 	if err := os.MkdirAll(rtBin, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -167,7 +167,7 @@ func TestRunDiagnosticsStrictRepoScopedStore(t *testing.T) {
 		byComp[r.Component] = r
 	}
 
-	if emu := byComp["QEMU Emulator"]; emu.Status != "OK" || !strings.Contains(emu.Details, "cmspam/winq-emu@alpha10") {
+	if emu := byComp["QEMU Emulator"]; emu.Status != "OK" || !strings.Contains(emu.Details, "omacom/try-omarchy-windows@v1.0.0 (winq-emu-alpha10-portable)") {
 		t.Errorf("unexpected QEMU Emulator check: %+v", emu)
 	}
 	if img := byComp["Disk Tool (qemu-img)"]; img.Status != "OK" || !strings.Contains(img.Details, "qemu-img.exe") {

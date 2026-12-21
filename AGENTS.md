@@ -26,7 +26,7 @@ Review interval: 1 month
 - `cmd/uvm/` — CLI routing, flag parsing, and `uvm setup` (calls into `pkg/*`).
 - `pkg/config/` — `vm.yaml` schema v2 types, neutral defaults, validation, path rules (`ParseRepoFlavor`, `ValidatePathSegment`).
 - `pkg/compiler/` — pure function translating `config.VMConfig` into QEMU CLI flags.
-- `pkg/runtime/` — strict repo-scoped runtime resolver (`<runtimes>/<owner>/<repo>/<version>`), verified GitHub Releases installer, QMP port allocation.
+- `pkg/runtime/` — strict 4-level runtime resolver (`<runtimes>/<owner>/<repo>/<version>/<asset-stem>`), verified GitHub Releases installer, `.uvm-meta.json` dedup, QMP port allocation.
 - `pkg/supervisor/` — process launcher, lazy disk/NVRAM provisioning, ISO validation, QMP client (TCP/Unix, deadlines, async event skipping).
 - `pkg/doctor/` — host hypervisor probes (WHPX/KVM/HVF) and 3-level isolated runtime checks.
 - `pkg/template/` — single embedded minimal OS-agnostic fallback template (`sample-minimal.yaml`).
@@ -37,7 +37,7 @@ Review interval: 1 month
 ## 3. Invariants (Never Violate)
 
 - **Never** commit secrets, keys, state files, VM images, logs, `.pid`, or `.lock` files.
-- **Never** edit accepted ADRs (`0001`–`0010`); supersede with a new numbered ADR.
+- **Never** edit accepted ADRs (`0001`–`0011`); supersede with a new numbered ADR.
 - **Never** introduce OS-specific presets or hardcoded guest service ports into Go code or `pkg/template/sample-minimal.yaml` (ADR-0001, ADR-0005, ADR-0007).
 - **Never** fall back to flat `<flavor>-<version>` folders or system `PATH` when locating QEMU or `qemu-img` (ADR-0006).
 - **Never** extract downloaded runtime archives without verified SHA-256 checksums, HTTPS-only redirects, zip-slip/symlink/size guards, and atomic directory swap (ADR-0006).
