@@ -19,3 +19,4 @@ We follow the [MADR (Markdown Architecture Decision Records)](https://adr.github
 | [ADR-0009](0009-windows-user-visible-machines-store.md) | Separate Windows User-Visible VM Store from AppData | 2026-12-21 | Accepted |
 | [ADR-0010](0010-asset-selection-meta-dedup-portable-and-tty-choice.md) | Asset Selection, Per-Runtime Metadata Dedup, Portable Mode, and Explicit TTY Choice | 2026-12-21 | Accepted |
 | [ADR-0011](0011-four-level-runtime-path-with-asset-stem.md) | Four-Level Runtime Store Layout Including Asset Package Stem | 2026-12-21 | Accepted |
+| [ADR-0012](0012-vm-local-runtimes-and-cached-catalog.md) | VM-Local Runtimes, Per-Package Metadata, and Cached Runtime Catalog | 2026-12-21 | Accepted |

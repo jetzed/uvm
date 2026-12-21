@@ -60,6 +60,9 @@ func main() {
 	case "setup":
 		handleSetup()
 
+	case "runtime":
+		handleRuntime(os.Args[2:])
+
 	case "schema":
 		fmt.Print(template.GetSchema())
 
@@ -84,6 +87,7 @@ COMMANDS:
   list                 List registered machines in standard storage
   doctor               Validate host hypervisor and isolated runtime store
   setup                Self-install UVM binary to user bin and register PATH
+  runtime <cmd>        Manage cached runtime catalog ('update', 'list')
   schema               Print the embedded JSON Schema for vm.yaml (schema v2)
   version              Print version information
 
@@ -222,6 +226,7 @@ func handleStart(args []string) {
 	config.ApplyDefaults(cfg)
 
 	runtimesBase := config.GetStandardPaths().Runtimes
+	vmLocalRuntimes := filepath.Join(vmDir, "runtimes")
 	if *runtimeDir != "" {
 		absRT, absErr := filepath.Abs(*runtimeDir)
 		if absErr != nil {
@@ -229,6 +234,7 @@ func handleStart(args []string) {
 			os.Exit(1)
 		}
 		runtimesBase = absRT
+		vmLocalRuntimes = ""
 	}
 
 	var env *runtime.Environment
@@ -238,7 +244,7 @@ func handleStart(args []string) {
 				cfgFile, template.PlaceholderFlavor, config.GetUserConfigPath())
 			os.Exit(1)
 		}
-		selectedEnv, selectedRT, save, selErr := selectRuntimeInteractive(cfg, cfgFile, runtimesBase, os.Stdin, os.Stdout)
+		selectedEnv, selectedRT, save, selErr := selectRuntimeInteractive(cfg, cfgFile, runtimesBase, vmLocalRuntimes, os.Stdin, os.Stdout)
 		if selErr != nil {
 			fmt.Printf("[ERROR] %v\n", selErr)
 			os.Exit(1)
@@ -260,11 +266,19 @@ func handleStart(args []string) {
 	}
 
 	if env == nil {
-		env, err = runtime.EnsureRuntimeWithBase(cfg, runtimesBase)
+		// Check VM-local <vmDir>/runtimes first (unless --runtime-dir overrides it), then shared store.
+		if vmLocalRuntimes != "" {
+			env, _, err = runtime.ResolveEnvironmentAcross(cfg, vmLocalRuntimes, runtimesBase)
+		} else {
+			env, err = runtime.ResolveEnvironmentIn(cfg, runtimesBase)
+		}
+		if err != nil {
+			env, err = runtime.EnsureRuntimeWithBase(cfg, runtimesBase)
+		}
 		if err != nil {
 			if isTerminal(os.Stdin) {
 				fmt.Printf("[WARN] %v\n", err)
-				selectedEnv, selectedRT, save, selErr := selectRuntimeInteractive(cfg, cfgFile, runtimesBase, os.Stdin, os.Stdout)
+				selectedEnv, selectedRT, save, selErr := selectRuntimeInteractive(cfg, cfgFile, runtimesBase, vmLocalRuntimes, os.Stdin, os.Stdout)
 				if selErr != nil {
 					fmt.Printf("[ERROR] %v\n", selErr)
 					os.Exit(1)

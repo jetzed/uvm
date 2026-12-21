@@ -50,6 +50,16 @@ func LoadUserConfig(path string) (*UserConfig, error) {
 	if err := validateOptionalRuntime(uc.DefaultRuntime); err != nil {
 		return nil, fmt.Errorf("invalid default_runtime in %s: %w", path, err)
 	}
+	for _, src := range uc.RuntimeSources {
+		if _, _, err := ParseRepoFlavor(src); err != nil {
+			return nil, fmt.Errorf("invalid runtime_sources entry in %s: %w", path, err)
+		}
+	}
+	for _, u := range uc.CatalogURLs {
+		if !strings.HasPrefix(strings.TrimSpace(u), "https://") {
+			return nil, fmt.Errorf("invalid catalog_urls entry %q in %s: must use https://", u, path)
+		}
+	}
 	return &uc, nil
 }
 

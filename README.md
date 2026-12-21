@@ -43,6 +43,10 @@ uvm create my-vm --runtime omacom/try-omarchy-windows --runtime-version v1.0.0 -
 uvm start my-vm --dry-run
 uvm start ./vm.yaml --runtime-dir ./runtimes --dry-run
 
+# Refresh & inspect the cached runtime catalog (7-day staleness tracking)
+uvm runtime update
+uvm runtime list
+
 # Print machine-readable JSON Schema v2 offline (for editors and AI tools)
 uvm schema
 

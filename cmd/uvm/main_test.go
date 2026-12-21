@@ -148,7 +148,7 @@ func TestSelectRuntimeInteractiveAndUpdateYAML(t *testing.T) {
 	var out bytes.Buffer
 
 	// Answer option 1, decline saving ("n").
-	env, rt, save, err := selectRuntimeInteractive(cfg, cfgFile, runtimes, strings.NewReader("1\nn\n"), &out)
+	env, rt, save, err := selectRuntimeInteractive(cfg, cfgFile, runtimes, "", strings.NewReader("1\nn\n"), &out)
 	if err != nil {
 		t.Fatalf("selectRuntimeInteractive failed: %v", err)
 	}
@@ -158,7 +158,7 @@ func TestSelectRuntimeInteractiveAndUpdateYAML(t *testing.T) {
 
 	// Answer option 1, confirm saving ("y"), and verify comments stay intact.
 	out.Reset()
-	_, rt2, save2, err := selectRuntimeInteractive(cfg, cfgFile, runtimes, strings.NewReader("1\ny\n"), &out)
+	_, rt2, save2, err := selectRuntimeInteractive(cfg, cfgFile, runtimes, "", strings.NewReader("1\ny\n"), &out)
 	if err != nil || !save2 {
 		t.Fatalf("expected save=true, got err=%v save=%v", err, save2)
 	}

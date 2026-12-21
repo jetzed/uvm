@@ -8,6 +8,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - **Added:**
+  - VM-local runtime discovery (`<vmDir>/runtimes/` checked before shared store) and interactive install destination prompt (shared store vs. inside VM), plus cached runtime catalog (`runtime-catalog.json`, 7-day staleness tracking) and `uvm runtime update` / `uvm runtime list` commands (ADR-0012).
+  - Optional `runtime_sources` and `catalog_urls` in lazy `config.yaml` (no hardcoded third-party repos in Go).
   - Optional `runtime.asset` (exact filename or glob), safe non-source `.zip` selection with explicit ambiguity errors, per-runtime `.uvm-meta.json` provenance files, and SHA-256 deduplication across releases (`pkg/runtime/meta.go`, ADR-0010).
   - Embedded JSON Schema Draft 2020-12 (`pkg/template/vm.schema.json`) exposed offline via `uvm schema`.
   - Portable `uvm start <path/to/vm.yaml>` and `--runtime-dir <dir>` support, lazy read-only `config.yaml` (`default_runtime`), and explicit TTY-only runtime selector with opt-in `vm.yaml` save (`cmd/uvm/interactive.go`).

@@ -1,0 +1,271 @@
+package runtime
+
+import (
+	"encoding/json"
+	"fmt"
+	"io"
+	"net/http"
+	"os"
+	"path/filepath"
+	"sort"
+	"strings"
+	"time"
+	"uvm/pkg/config"
+)
+
+const (
+	// CatalogFileName is stored under PathsConfig.Cache (never inside user config).
+	CatalogFileName = "runtime-catalog.json"
+	// DefaultCatalogRefreshInterval defines the 7-day periodic staleness threshold.
+	DefaultCatalogRefreshInterval = 7 * 24 * time.Hour
+)
+
+// CatalogAsset records a downloadable runtime archive discovered for a release.
+type CatalogAsset struct {
+	Name   string `json:"name"`
+	Size   int64  `json:"size"`
+	SHA256 string `json:"sha256,omitempty"`
+}
+
+// CatalogRepoEntry holds merged remote release and local installation state for one repo.
+type CatalogRepoEntry struct {
+	Repo              string         `json:"repo"` // "owner/repo"
+	SourceURL         string         `json:"source_url,omitempty"`
+	LatestTag         string         `json:"latest_tag,omitempty"`
+	Assets            []CatalogAsset `json:"assets,omitempty"`
+	InstalledVersions []string       `json:"installed_versions,omitempty"`
+	UpdateAvailable   bool           `json:"update_available"`
+	Error             string         `json:"error,omitempty"`
+}
+
+// RuntimeCatalog is the cached catalog snapshot written by `uvm runtime update`.
+type RuntimeCatalog struct {
+	Schema              int                `json:"schema"`
+	LastCheckedAt       string             `json:"last_checked_at"`
+	RefreshIntervalDays int                `json:"refresh_interval_days"`
+	Repos               []CatalogRepoEntry `json:"repos"`
+}
+
+// CatalogPath returns the standard OS cache path for runtime-catalog.json.
+func CatalogPath() string {
+	return filepath.Join(config.GetStandardPaths().Cache, CatalogFileName)
+}
+
+// LoadCatalog reads runtime-catalog.json if present, returning (nil, nil) if absent.
+func LoadCatalog(path string) (*RuntimeCatalog, error) {
+	data, err := os.ReadFile(path)
+	if err != nil {
+		if os.IsNotExist(err) {
+			return nil, nil
+		}
+		return nil, fmt.Errorf("failed to read runtime catalog at %s: %w", path, err)
+	}
+	var cat RuntimeCatalog
+	if err := json.Unmarshal(data, &cat); err != nil {
+		return nil, fmt.Errorf("failed to parse runtime catalog at %s: %w", path, err)
+	}
+	return &cat, nil
+}
+
+// SaveCatalog writes runtime-catalog.json atomically into path.
+func SaveCatalog(path string, cat *RuntimeCatalog) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+		return err
+	}
+	data, err := json.MarshalIndent(cat, "", "  ")
+	if err != nil {
+		return err
+	}
+	data = append(data, '\n')
+
+	tmp, err := os.CreateTemp(filepath.Dir(path), ".uvm-catalog-*")
+	if err != nil {
+		return err
+	}
+	tmpPath := tmp.Name()
+	if _, err := tmp.Write(data); err != nil {
+		_ = tmp.Close()
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := tmp.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	if err := os.Rename(tmpPath, path); err != nil {
+		_ = os.Remove(tmpPath)
+		return err
+	}
+	return nil
+}
+
+// IsCatalogStale reports whether cat is nil, has an invalid timestamp, or is older than maxAge.
+func IsCatalogStale(cat *RuntimeCatalog, now time.Time, maxAge time.Duration) bool {
+	if cat == nil || strings.TrimSpace(cat.LastCheckedAt) == "" {
+		return true
+	}
+	checked, err := time.Parse(time.RFC3339, cat.LastCheckedAt)
+	if err != nil {
+		return true
+	}
+	if maxAge <= 0 {
+		maxAge = DefaultCatalogRefreshInterval
+	}
+	return now.Sub(checked) > maxAge
+}
+
+// CatalogRefreshInput defines the repos and optional external catalog URLs to refresh.
+type CatalogRefreshInput struct {
+	Repos       []string
+	CatalogURLs []string
+	RuntimesDir string
+	Arch        string
+}
+
+type externalCatalogDoc struct {
+	Repos []string `json:"repos"`
+}
+
+// RefreshCatalog queries GitHub Releases for all known repos (plus optional external
+// HTTPS catalog URLs) and merges them with locally installed 4-level runtime versions.
+func RefreshCatalog(input CatalogRefreshInput) (*RuntimeCatalog, error) {
+	opts := defaultInstallerOptions()
+	opts.runtimesBase = input.RuntimesDir
+	return refreshCatalogWithOptions(input, opts)
+}
+
+func refreshCatalogWithOptions(input CatalogRefreshInput, opts installerOptions) (*RuntimeCatalog, error) {
+	if opts.apiBase == "" {
+		opts.apiBase = githubAPIBase
+	}
+	if opts.client == nil {
+		opts.client = defaultInstallerOptions().client
+	}
+	if opts.runtimesBase == "" {
+		opts.runtimesBase = input.RuntimesDir
+	}
+
+	repoSet := make(map[string]bool)
+	addRepo := func(raw string) {
+		if owner, repo, err := config.ParseRepoFlavor(raw); err == nil {
+			repoSet[owner+"/"+repo] = true
+		}
+	}
+
+	for _, r := range input.Repos {
+		addRepo(r)
+	}
+
+	// Discover installed repos directly from the 4-level store.
+	installedByRepo := make(map[string][]string)
+	for _, rt := range ListInstalledRuntimes(input.RuntimesDir, input.Arch) {
+		key := rt.Owner + "/" + rt.Repo
+		addRepo(key)
+		installedByRepo[key] = appendUnique(installedByRepo[key], rt.Version)
+	}
+
+	// Optional external HTTPS catalog JSON lists (`{"repos": ["owner/repo", ...]}`).
+	for _, u := range input.CatalogURLs {
+		remoteRepos, err := fetchExternalCatalogRepos(opts, strings.TrimSpace(u))
+		if err != nil {
+			continue
+		}
+		for _, r := range remoteRepos {
+			addRepo(r)
+		}
+	}
+
+	repoNames := make([]string, 0, len(repoSet))
+	for r := range repoSet {
+		repoNames = append(repoNames, r)
+	}
+	sort.Strings(repoNames)
+
+	apiBase := strings.TrimRight(opts.apiBase, "/")
+	entries := make([]CatalogRepoEntry, 0, len(repoNames))
+
+	for _, full := range repoNames {
+		owner, repo, err := config.ParseRepoFlavor(full)
+		if err != nil {
+			continue
+		}
+		installed := installedByRepo[full]
+		sort.Strings(installed)
+
+		entry := CatalogRepoEntry{
+			Repo:              full,
+			SourceURL:         fmt.Sprintf("https://github.com/%s/%s/releases", owner, repo),
+			InstalledVersions: installed,
+		}
+
+		apiURL := fmt.Sprintf("%s/repos/%s/%s/releases/latest", apiBase, owner, repo)
+		rel, err := fetchRelease(opts, apiURL)
+		if err != nil {
+			entry.Error = err.Error()
+			entries = append(entries, entry)
+			continue
+		}
+
+		entry.LatestTag = strings.TrimSpace(rel.TagName)
+		for _, a := range rel.Assets {
+			lower := strings.ToLower(a.Name)
+			if !strings.HasSuffix(lower, ".zip") || isExcludedArchiveName(lower) {
+				continue
+			}
+			sum, _ := parseSHA256Hex(a.Digest)
+			entry.Assets = append(entry.Assets, CatalogAsset{
+				Name:   a.Name,
+				Size:   a.Size,
+				SHA256: sum,
+			})
+		}
+
+		if entry.LatestTag != "" && len(installed) > 0 && !containsString(installed, entry.LatestTag) {
+			entry.UpdateAvailable = true
+		}
+		entries = append(entries, entry)
+	}
+
+	return &RuntimeCatalog{
+		Schema:              1,
+		LastCheckedAt:       time.Now().UTC().Format(time.RFC3339),
+		RefreshIntervalDays: 7,
+		Repos:               entries,
+	}, nil
+}
+
+func fetchExternalCatalogRepos(opts installerOptions, url string) ([]string, error) {
+	req, err := newGitHubRequest(opts, url, "application/json")
+	if err != nil {
+		return nil, err
+	}
+	resp, err := opts.client.Do(req)
+	if err != nil {
+		return nil, err
+	}
+	defer resp.Body.Close()
+	if resp.StatusCode != http.StatusOK {
+		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
+	}
+	var doc externalCatalogDoc
+	if err := json.NewDecoder(io.LimitReader(resp.Body, maxChecksumDocSize)).Decode(&doc); err != nil {
+		return nil, err
+	}
+	return doc.Repos, nil
+}
+
+func appendUnique(list []string, item string) []string {
+	if containsString(list, item) {
+		return list
+	}
+	return append(list, item)
+}
+
+func containsString(list []string, item string) bool {
+	for _, s := range list {
+		if s == item {
+			return true
+		}
+	}
+	return false
+}

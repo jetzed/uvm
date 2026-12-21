@@ -116,6 +116,30 @@ func ResolveEnvironmentIn(cfg *config.VMConfig, runtimesBase string) (*Environme
 	return resolveEnvironmentIn(cfg, runtimesBase)
 }
 
+// ResolveEnvironmentAcross checks one or more runtime store bases in order (for example,
+// VM-local <vmDir>/runtimes followed by the shared user store), returning the first match.
+func ResolveEnvironmentAcross(cfg *config.VMConfig, bases ...string) (*Environment, string, error) {
+	if cfg.Runtime.Executable != "" {
+		env, err := resolveEnvironmentIn(cfg, "")
+		return env, "", err
+	}
+	var lastErr error
+	for _, base := range bases {
+		if strings.TrimSpace(base) == "" {
+			continue
+		}
+		env, err := resolveEnvironmentIn(cfg, base)
+		if err == nil {
+			return env, base, nil
+		}
+		lastErr = err
+	}
+	if lastErr == nil {
+		lastErr = fmt.Errorf("emulator runtime not found for %s@%s", cfg.Runtime.Flavor, cfg.Runtime.Version)
+	}
+	return nil, "", lastErr
+}
+
 func findQemuEnvInDir(runtimeDir, arch string) *Environment {
 	if arch == "" {
 		arch = "x86_64"

@@ -5,8 +5,10 @@ import (
 	"fmt"
 	"io"
 	"os"
+	"path/filepath"
 	"strconv"
 	"strings"
+	"time"
 	"uvm/pkg/config"
 	"uvm/pkg/runtime"
 
@@ -25,44 +27,87 @@ func isTerminal(f *os.File) bool {
 }
 
 type runtimeChoice struct {
-	label  string
-	exec   string
-	flavor string
-	ver    string
-	asset  string
-	custom bool
+	label    string
+	baseDir  string
+	exec     string
+	flavor   string
+	ver      string
+	asset    string
+	download bool
+	custom   bool
 }
 
-// selectRuntimeInteractive lets a TTY user explicitly pick an installed runtime,
-// a system PATH QEMU binary, or enter a custom executable / owner/repo reference.
+// selectRuntimeInteractive lets a TTY user explicitly pick a VM-local runtime,
+// shared-store runtime, cached catalog download, system PATH QEMU binary, or custom input.
 // It never writes vm.yaml unless the user explicitly confirms.
 func selectRuntimeInteractive(
 	cfg *config.VMConfig,
 	cfgFile string,
-	runtimesBase string,
+	sharedBase string,
+	vmLocalBase string,
 	in io.Reader,
 	out io.Writer,
 ) (*runtime.Environment, config.RuntimeConfig, bool, error) {
 	var choices []runtimeChoice
 
-	for _, rt := range runtime.ListInstalledRuntimes(runtimesBase, cfg.Machine.Arch) {
+	if vmLocalBase != "" {
+		for _, rt := range runtime.ListInstalledRuntimes(vmLocalBase, cfg.Machine.Arch) {
+			assetLabel := rt.AssetStem
+			if rt.Meta != nil && rt.Meta.Asset != "" {
+				assetLabel = rt.Meta.Asset
+			}
+			choices = append(choices, runtimeChoice{
+				label:   fmt.Sprintf("[VM-local] %s/%s@%s (%s)", rt.Owner, rt.Repo, rt.Version, assetLabel),
+				baseDir: vmLocalBase,
+				exec:    rt.Env.QemuExe,
+				flavor:  rt.Owner + "/" + rt.Repo,
+				ver:     rt.Version,
+				asset:   assetLabel,
+			})
+		}
+	}
+
+	for _, rt := range runtime.ListInstalledRuntimes(sharedBase, cfg.Machine.Arch) {
 		assetLabel := rt.AssetStem
 		if rt.Meta != nil && rt.Meta.Asset != "" {
 			assetLabel = rt.Meta.Asset
 		}
-		label := fmt.Sprintf("[installed] %s/%s@%s (%s)", rt.Owner, rt.Repo, rt.Version, assetLabel)
 		choices = append(choices, runtimeChoice{
-			label:  label,
-			exec:   rt.Env.QemuExe,
-			flavor: rt.Owner + "/" + rt.Repo,
-			ver:    rt.Version,
-			asset:  assetLabel,
+			label:   fmt.Sprintf("[installed] %s/%s@%s (%s)", rt.Owner, rt.Repo, rt.Version, assetLabel),
+			baseDir: sharedBase,
+			exec:    rt.Env.QemuExe,
+			flavor:  rt.Owner + "/" + rt.Repo,
+			ver:     rt.Version,
+			asset:   assetLabel,
 		})
+	}
+
+	if cat, err := runtime.LoadCatalog(runtime.CatalogPath()); err == nil && cat != nil {
+		if runtime.IsCatalogStale(cat, time.Now().UTC(), runtime.DefaultCatalogRefreshInterval) {
+			fmt.Fprintf(out, "\n[INFO] Runtime catalog cache is older than 7 days (last checked: %s). Run 'uvm runtime update' to refresh.\n", cat.LastCheckedAt)
+		}
+		for _, r := range cat.Repos {
+			if r.LatestTag == "" || r.Error != "" {
+				continue
+			}
+			tagLabel := "download"
+			if r.UpdateAvailable {
+				tagLabel = "update available"
+			} else if len(r.InstalledVersions) > 0 {
+				continue
+			}
+			choices = append(choices, runtimeChoice{
+				label:    fmt.Sprintf("[catalog: %s] %s@%s", tagLabel, r.Repo, r.LatestTag),
+				flavor:   r.Repo,
+				ver:      r.LatestTag,
+				download: true,
+			})
+		}
 	}
 
 	for _, p := range runtime.FindSystemQEMUs(cfg.Machine.Arch) {
 		choices = append(choices, runtimeChoice{
-			label: "[system PATH] " + p,
+			label: "[system PATH - host-managed] " + p,
 			exec:  p,
 		})
 	}
@@ -94,6 +139,18 @@ func selectRuntimeInteractive(
 	var selectedRT config.RuntimeConfig
 	var env *runtime.Environment
 
+	promptInstallDest := func() string {
+		if vmLocalBase == "" || filepath.Clean(vmLocalBase) == filepath.Clean(sharedBase) {
+			return sharedBase
+		}
+		fmt.Fprintf(out, "Install destination:\n  [1] Shared store (%s) [default]\n  [2] Inside this VM (%s)\nChoose destination [1]: ", sharedBase, vmLocalBase)
+		destLine, _ := reader.ReadString('\n')
+		if strings.TrimSpace(destLine) == "2" {
+			return vmLocalBase
+		}
+		return sharedBase
+	}
+
 	if chosen.custom {
 		fmt.Fprint(out, "Enter executable path or owner/repo[@tag]: ")
 		customIn, _ := reader.ReadString('\n')
@@ -105,7 +162,7 @@ func selectRuntimeInteractive(
 			selectedRT = config.RuntimeConfig{Executable: customIn}
 			tmpCfg := *cfg
 			tmpCfg.Runtime = selectedRT
-			env, err = runtime.ResolveEnvironmentIn(&tmpCfg, runtimesBase)
+			env, err = runtime.ResolveEnvironmentIn(&tmpCfg, sharedBase)
 			if err != nil {
 				return nil, config.RuntimeConfig{}, false, err
 			}
@@ -122,15 +179,29 @@ func selectRuntimeInteractive(
 			if verErr := config.ValidatePathSegment("version", tagPart); verErr != nil {
 				return nil, config.RuntimeConfig{}, false, verErr
 			}
+			destBase := promptInstallDest()
 			selectedRT = config.RuntimeConfig{Flavor: owner + "/" + repo, Version: tagPart}
 			tmpCfg := *cfg
 			tmpCfg.Runtime = selectedRT
-			env, err = runtime.EnsureRuntimeWithBase(&tmpCfg, runtimesBase)
+			env, err = runtime.EnsureRuntimeWithBase(&tmpCfg, destBase)
 			if err != nil {
 				return nil, config.RuntimeConfig{}, false, err
 			}
 		}
+	} else if chosen.download {
+		destBase := promptInstallDest()
+		selectedRT = config.RuntimeConfig{Flavor: chosen.flavor, Version: chosen.ver}
+		tmpCfg := *cfg
+		tmpCfg.Runtime = selectedRT
+		env, err = runtime.EnsureRuntimeWithBase(&tmpCfg, destBase)
+		if err != nil {
+			return nil, config.RuntimeConfig{}, false, err
+		}
 	} else {
+		resolveBase := sharedBase
+		if chosen.baseDir != "" {
+			resolveBase = chosen.baseDir
+		}
 		if chosen.flavor != "" && chosen.ver != "" {
 			selectedRT = config.RuntimeConfig{Flavor: chosen.flavor, Version: chosen.ver, Asset: chosen.asset}
 		} else {
@@ -138,7 +209,7 @@ func selectRuntimeInteractive(
 		}
 		tmpCfg := *cfg
 		tmpCfg.Runtime = selectedRT
-		env, err = runtime.ResolveEnvironmentIn(&tmpCfg, runtimesBase)
+		env, err = runtime.ResolveEnvironmentIn(&tmpCfg, resolveBase)
 		if err != nil {
 			return nil, config.RuntimeConfig{}, false, err
 		}

@@ -165,3 +165,34 @@ func TestResolveEnvironmentStrictStoreAndOverride(t *testing.T) {
 		t.Errorf("expected error for missing runtime.executable override")
 	}
 }
+
+func TestResolveEnvironmentAcrossPrefersFirstBase(t *testing.T) {
+	vmLocal := t.TempDir()
+	shared := t.TempDir()
+	suffix := ""
+	if goruntime.GOOS == "windows" {
+		suffix = ".exe"
+	}
+
+	for _, base := range []string{vmLocal, shared} {
+		dir := filepath.Join(base, "owner", "repo", "v1.0.0", "pkg", "bin")
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, "qemu-system-x86_64"+suffix), []byte("qemu"), 0755); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	cfg := &config.VMConfig{
+		Machine: config.MachineConfig{Arch: "x86_64"},
+		Runtime: config.RuntimeConfig{Flavor: "owner/repo", Version: "v1.0.0"},
+	}
+	env, matchedBase, err := ResolveEnvironmentAcross(cfg, vmLocal, shared)
+	if err != nil {
+		t.Fatalf("ResolveEnvironmentAcross failed: %v", err)
+	}
+	if matchedBase != vmLocal || env == nil {
+		t.Errorf("expected VM-local base %q to win, got %q", vmLocal, matchedBase)
+	}
+}
