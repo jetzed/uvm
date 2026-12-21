@@ -120,10 +120,10 @@ func TestRunDiagnosticsStrictRepoScopedStore(t *testing.T) {
 
 	// Legacy flat directory must NOT be detected.
 	flatBin := filepath.Join(runtimesRoot, "winq-emu-alpha10", "bin")
-	if err := os.MkdirAll(flatBin, 0755); err != nil {
+	if err := os.MkdirAll(flatBin, 0750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(flatBin, "qemu-system-x86_64.exe"), []byte("exe"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(flatBin, "qemu-system-x86_64.exe"), []byte("exe"), 0600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -143,13 +143,13 @@ func TestRunDiagnosticsStrictRepoScopedStore(t *testing.T) {
 
 	// Proper 4-level <owner>/<repo>/<version>/<asset-stem> layout IS detected.
 	rtBin := filepath.Join(runtimesRoot, "omacom", "try-omarchy-windows", "v1.0.0", "winq-emu-alpha10-portable", "bin")
-	if err := os.MkdirAll(rtBin, 0755); err != nil {
+	if err := os.MkdirAll(rtBin, 0750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(rtBin, "qemu-system-x86_64.exe"), []byte("exe"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(rtBin, "qemu-system-x86_64.exe"), []byte("exe"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(rtBin, "qemu-img.exe"), []byte("img"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(rtBin, "qemu-img.exe"), []byte("img"), 0600); err != nil {
 		t.Fatal(err)
 	}
 

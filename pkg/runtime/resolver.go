@@ -1,9 +1,9 @@
 package runtime
 
 import (
+	"crypto/rand"
 	"fmt"
-	"github.com/jetzed/uvm/pkg/config"
-	"math/rand"
+	"math/big"
 	"net"
 	"os"
 	"os/exec"
@@ -12,16 +12,18 @@ import (
 	"runtime"
 	"strconv"
 	"strings"
-	"time"
+
+	"github.com/jetzed/uvm/pkg/config"
 )
 
 const (
 	// DefaultQMPHost is the standard loopback interface for local QMP control.
 	DefaultQMPHost = "127.0.0.1"
-	// DefaultQMPPortStart and DefaultQMPPortEnd define the IANA unassigned range (44000-44799)
+	// DefaultQMPPortStart is the inclusive start of the IANA unassigned range (44000-44799)
 	// below Windows/Hyper-V dynamic ephemeral ranges to avoid reservation collisions.
 	DefaultQMPPortStart = 44000
-	DefaultQMPPortEnd   = 44799
+	// DefaultQMPPortEnd is the inclusive end of the QMP port allocation range.
+	DefaultQMPPortEnd = 44799
 )
 
 // Environment encapsulates resolved executable paths and shared directories.
@@ -176,7 +178,7 @@ func FindSystemQEMUs(arch string) []string {
 	return []string{p}
 }
 
-func assetDirMatches(dirName string, meta *RuntimeMeta, pattern string) bool {
+func assetDirMatches(dirName string, meta *Meta, pattern string) bool {
 	pat := strings.ToLower(strings.TrimSpace(pattern))
 	if pat == "" {
 		return true
@@ -316,7 +318,7 @@ func FindFreePort() (int, error) {
 	if err != nil {
 		return 0, err
 	}
-	defer listener.Close()
+	defer func() { _ = listener.Close() }()
 	return listener.Addr().(*net.TCPAddr).Port, nil
 }
 
@@ -331,8 +333,11 @@ func AllocateFreePortInRange(host string, minPort, maxPort int, exclude map[int]
 	}
 
 	span := maxPort - minPort + 1
-	rng := rand.New(rand.NewSource(time.Now().UnixNano()))
-	startOffset := rng.Intn(span)
+	nBig, err := rand.Int(rand.Reader, big.NewInt(int64(span)))
+	startOffset := 0
+	if err == nil {
+		startOffset = int(nBig.Int64())
+	}
 
 	for i := 0; i < span; i++ {
 		port := minPort + ((startOffset + i) % span)

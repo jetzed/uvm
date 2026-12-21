@@ -13,7 +13,7 @@ import (
 func TestEnsureRuntimeAssetsDryRunDoesNotWrite(t *testing.T) {
 	vmDir := t.TempDir()
 	shareDir := t.TempDir()
-	if err := os.WriteFile(filepath.Join(shareDir, "edk2-i386-vars.fd"), []byte("vars"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(shareDir, "edk2-i386-vars.fd"), []byte("vars"), 0600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -75,10 +75,10 @@ func TestEnsureRuntimeAssetsInitializesNVRAMWithoutTouchingExistingDisk(t *testi
 	shareDir := t.TempDir()
 
 	existingDisk := filepath.Join(vmDir, "disk.qcow2")
-	if err := os.WriteFile(existingDisk, []byte("original-disk-data"), 0644); err != nil {
+	if err := os.WriteFile(existingDisk, []byte("original-disk-data"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(shareDir, "edk2-arm-vars.fd"), []byte("arm-vars-template"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(shareDir, "edk2-arm-vars.fd"), []byte("arm-vars-template"), 0600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -113,13 +113,13 @@ func TestEnsureRuntimeAssetsCreatesMissingRelativeDiskViaQemuImg(t *testing.T) {
 	if goruntime.GOOS == "windows" {
 		fakeImg = filepath.Join(binDir, "qemu-img.cmd")
 		script := "@echo off\r\nif not \"%~1\"==\"create\" exit /b 2\r\nif not \"%~2\"==\"-f\" exit /b 3\r\nif not \"%~3\"==\"qcow2\" exit /b 4\r\nif not \"%~5\"==\"40G\" exit /b 5\r\necho created>\"%~4\"\r\n"
-		if err := os.WriteFile(fakeImg, []byte(script), 0755); err != nil {
+		if err := os.WriteFile(fakeImg, []byte(script), 0700); err != nil { //nolint:gosec // G306: fake test executable must be runnable
 			t.Fatal(err)
 		}
 	} else {
 		fakeImg = filepath.Join(binDir, "qemu-img")
 		script := "#!/bin/sh\n[ \"$1\" = \"create\" ] && [ \"$2\" = \"-f\" ] && [ \"$3\" = \"qcow2\" ] && [ \"$5\" = \"40G\" ] && echo created > \"$4\"\n"
-		if err := os.WriteFile(fakeImg, []byte(script), 0755); err != nil {
+		if err := os.WriteFile(fakeImg, []byte(script), 0700); err != nil { //nolint:gosec // G306: fake test executable must be runnable
 			t.Fatal(err)
 		}
 	}
@@ -142,16 +142,16 @@ func TestEnsureRuntimeAssetsCreatesMissingRelativeDiskViaQemuImg(t *testing.T) {
 func TestEnsureRuntimeAssetsValidatesISOs(t *testing.T) {
 	vmDir := t.TempDir()
 	existingDisk := filepath.Join(vmDir, "disk.qcow2")
-	if err := os.WriteFile(existingDisk, []byte("disk"), 0644); err != nil {
+	if err := os.WriteFile(existingDisk, []byte("disk"), 0600); err != nil {
 		t.Fatal(err)
 	}
 
 	relISO := filepath.Join(vmDir, "install.iso")
 	absISO := filepath.Join(t.TempDir(), "virtio.iso")
-	if err := os.WriteFile(relISO, []byte("iso1"), 0644); err != nil {
+	if err := os.WriteFile(relISO, []byte("iso1"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(absISO, []byte("iso2"), 0644); err != nil {
+	if err := os.WriteFile(absISO, []byte("iso2"), 0600); err != nil {
 		t.Fatal(err)
 	}
 

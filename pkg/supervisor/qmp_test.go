@@ -16,7 +16,7 @@ func newMockPipeQMPClient(t *testing.T, sendAsyncEvent bool) *QMPClient {
 	client.dial = func(network, address string, timeout time.Duration) (net.Conn, error) {
 		clientConn, serverConn := net.Pipe()
 		go func(c net.Conn) {
-			defer c.Close()
+			defer func() { _ = c.Close() }()
 			_, _ = c.Write([]byte(`{"QMP":{"version":{"qemu":{"major":9,"minor":1,"micro":0}},"capabilities":[]}}` + "\n"))
 			scanner := bufio.NewScanner(c)
 			for scanner.Scan() {

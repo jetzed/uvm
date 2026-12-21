@@ -13,7 +13,7 @@ func TestAllocateFreePortInRangeAndCollectUsed(t *testing.T) {
 	occupiedLn, err := net.Listen("tcp", "127.0.0.1:44000")
 	exclude := map[int]bool{44001: true}
 	if err == nil {
-		defer occupiedLn.Close()
+		defer func() { _ = occupiedLn.Close() }()
 	}
 
 	port, err := AllocateFreePortInRange("127.0.0.1", 44000, 44005, exclude)
@@ -32,11 +32,11 @@ func TestAllocateFreePortInRangeAndCollectUsed(t *testing.T) {
 
 	machinesDir := t.TempDir()
 	vmDir := filepath.Join(machinesDir, "box1")
-	if err := os.MkdirAll(vmDir, 0755); err != nil {
+	if err := os.MkdirAll(vmDir, 0750); err != nil {
 		t.Fatalf("mkdir failed: %v", err)
 	}
 	vmYAML := "version: \"2\"\nname: box1\nruntime:\n  flavor: owner/repo\nqmp:\n  host: 127.0.0.1\n  port: 44123\n"
-	if err := os.WriteFile(filepath.Join(vmDir, "vm.yaml"), []byte(vmYAML), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(vmDir, "vm.yaml"), []byte(vmYAML), 0600); err != nil {
 		t.Fatalf("write vm.yaml failed: %v", err)
 	}
 
@@ -94,19 +94,19 @@ func TestResolveEnvironmentStrictStoreAndOverride(t *testing.T) {
 
 	// Flat legacy directory must be ignored.
 	flatBin := filepath.Join(runtimes, "winq-emu-alpha10", "bin")
-	if err := os.MkdirAll(flatBin, 0755); err != nil {
+	if err := os.MkdirAll(flatBin, 0750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(flatBin, "qemu-system-x86_64"+suffix), []byte("flat"), 0755); err != nil {
+	if err := os.WriteFile(filepath.Join(flatBin, "qemu-system-x86_64"+suffix), []byte("flat"), 0600); err != nil {
 		t.Fatal(err)
 	}
 
 	// 3-level legacy directory (missing <asset-stem>) must be ignored.
 	threeLevelBin := filepath.Join(runtimes, "cmspam", "winq-emu", "alpha10", "bin")
-	if err := os.MkdirAll(threeLevelBin, 0755); err != nil {
+	if err := os.MkdirAll(threeLevelBin, 0750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(threeLevelBin, "qemu-system-x86_64"+suffix), []byte("3lvl"), 0755); err != nil {
+	if err := os.WriteFile(filepath.Join(threeLevelBin, "qemu-system-x86_64"+suffix), []byte("3lvl"), 0600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -120,15 +120,15 @@ func TestResolveEnvironmentStrictStoreAndOverride(t *testing.T) {
 
 	// Proper 4-level repo/version/asset-stem directory resolves cleanly.
 	pkgBin := filepath.Join(runtimes, "cmspam", "winq-emu", "alpha10", "winq-emu-alpha10-portable", "bin")
-	if err := os.MkdirAll(pkgBin, 0755); err != nil {
+	if err := os.MkdirAll(pkgBin, 0750); err != nil {
 		t.Fatal(err)
 	}
 	qemuPath := filepath.Join(pkgBin, "qemu-system-x86_64"+suffix)
-	if err := os.WriteFile(qemuPath, []byte("qemu"), 0755); err != nil {
+	if err := os.WriteFile(qemuPath, []byte("qemu"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	imgPath := filepath.Join(pkgBin, "qemu-img"+suffix)
-	if err := os.WriteFile(imgPath, []byte("img"), 0755); err != nil {
+	if err := os.WriteFile(imgPath, []byte("img"), 0600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -142,10 +142,10 @@ func TestResolveEnvironmentStrictStoreAndOverride(t *testing.T) {
 
 	// Second package under the same version triggers ambiguity unless runtime.asset is set.
 	pkg2Bin := filepath.Join(runtimes, "cmspam", "winq-emu", "alpha10", "winq-emu-alt", "bin")
-	if err := os.MkdirAll(pkg2Bin, 0755); err != nil {
+	if err := os.MkdirAll(pkg2Bin, 0750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(pkg2Bin, "qemu-system-x86_64"+suffix), []byte("alt"), 0755); err != nil {
+	if err := os.WriteFile(filepath.Join(pkg2Bin, "qemu-system-x86_64"+suffix), []byte("alt"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	if _, err := resolveEnvironmentIn(cfg, runtimes); err == nil {
@@ -176,10 +176,10 @@ func TestResolveEnvironmentAcrossPrefersFirstBase(t *testing.T) {
 
 	for _, base := range []string{vmLocal, shared} {
 		dir := filepath.Join(base, "owner", "repo", "v1.0.0", "pkg", "bin")
-		if err := os.MkdirAll(dir, 0755); err != nil {
+		if err := os.MkdirAll(dir, 0750); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, "qemu-system-x86_64"+suffix), []byte("qemu"), 0755); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, "qemu-system-x86_64"+suffix), []byte("qemu"), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}

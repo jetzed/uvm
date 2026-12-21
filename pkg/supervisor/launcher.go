@@ -34,15 +34,15 @@ func Launch(opts LaunchOptions) error {
 		if !filepath.IsAbs(logPath) {
 			logPath = filepath.Join(opts.WorkDir, logPath)
 		}
-		if err := os.MkdirAll(filepath.Dir(logPath), 0755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(logPath), 0750); err != nil {
 			return fmt.Errorf("failed to create log directory: %w", err)
 		}
-		f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0644)
+		f, err := os.OpenFile(logPath, os.O_CREATE|os.O_WRONLY|os.O_APPEND, 0600)
 		if err != nil {
 			return fmt.Errorf("failed to open log file %s: %w", opts.LogFile, err)
 		}
 		logWriter = f
-		defer f.Close()
+		defer func() { _ = f.Close() }()
 
 		timestamp := time.Now().Format("2006-01-02 15:04:05")
 		header := fmt.Sprintf("\n--- [UVM Session Start: %s | Executable: %s] ---\nCommand: %s %s\n\n",

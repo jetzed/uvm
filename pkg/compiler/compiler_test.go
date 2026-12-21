@@ -2,6 +2,7 @@ package compiler
 
 import (
 	"github.com/jetzed/uvm/pkg/config"
+	"path/filepath"
 	"strings"
 	"testing"
 )
@@ -68,7 +69,8 @@ func TestCompileLinuxVenus3D(t *testing.T) {
 		},
 	}
 
-	args, err := Compile(cfg, `C:\runtimes\share`, "4444")
+	shareDir := filepath.Join("runtimes", "share")
+	args, err := Compile(cfg, shareDir, "4444")
 	if err != nil {
 		t.Fatalf("Compile returned error: %v", err)
 	}
@@ -84,7 +86,7 @@ func TestCompileLinuxVenus3D(t *testing.T) {
 		"-accel whpx -cpu host",
 		"-device virtio-vga-gl,blob=on,hostmem=6G,venus=on -display sdl,gl=on",
 		"-drive file=arch.raw,if=virtio,format=raw,cache=writeback,aio=threads,discard=unmap,detect-zeroes=unmap",
-		"-drive if=pflash,format=raw,unit=0,readonly=on,file=C:\\runtimes\\share\\edk2-x86_64-code.fd",
+		"-drive if=pflash,format=raw,unit=0,readonly=on,file=" + filepath.Join(shareDir, "edk2-x86_64-code.fd"),
 		"-drive if=pflash,format=raw,unit=1,file=edk2-i386-vars.fd",
 		"-netdev user,id=net0,hostfwd=tcp::2223-:22,hostfwd=tcp::3390-:3389 -device virtio-net-pci,netdev=net0",
 		"-device virtio-sound-pci,audiodev=snd0",

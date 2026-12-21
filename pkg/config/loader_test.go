@@ -36,7 +36,7 @@ network:
 `
 	tmpDir := t.TempDir()
 	confPath := filepath.Join(tmpDir, "vm.yaml")
-	if err := os.WriteFile(confPath, []byte(yamlContent), 0644); err != nil {
+	if err := os.WriteFile(confPath, []byte(yamlContent), 0600); err != nil {
 		t.Fatalf("failed to write test yaml: %v", err)
 	}
 
@@ -95,7 +95,7 @@ func TestValidationErrors(t *testing.T) {
 	for _, tc := range testCases {
 		t.Run(tc.name, func(t *testing.T) {
 			confPath := filepath.Join(t.TempDir(), "vm.yaml")
-			if err := os.WriteFile(confPath, []byte(tc.yaml), 0644); err != nil {
+			if err := os.WriteFile(confPath, []byte(tc.yaml), 0600); err != nil {
 				t.Fatalf("failed to write test yaml: %v", err)
 			}
 			if _, err := LoadVMConfig(confPath); err == nil {
@@ -216,7 +216,7 @@ func TestValidateAssetPatternAndUserConfig(t *testing.T) {
 	// Valid lazy config.yaml loads cleanly.
 	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
 	body := "default_runtime:\n  flavor: \"omacom/try-omarchy-windows\"\n  version: \"v1.0.0\"\n  asset: \"winq-emu-*-portable.zip\"\n"
-	if err := os.WriteFile(cfgPath, []byte(body), 0644); err != nil {
+	if err := os.WriteFile(cfgPath, []byte(body), 0600); err != nil {
 		t.Fatal(err)
 	}
 	uc, err = LoadUserConfig(cfgPath)

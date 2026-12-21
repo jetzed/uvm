@@ -52,7 +52,7 @@ func EnsureRuntimeAssets(cfg *config.VMConfig, env *runtime.Environment, vmDir s
 			return fmt.Errorf("disk image '%s' does not exist and qemu-img executable was not found to create it", d.Path)
 		}
 
-		if err := os.MkdirAll(filepath.Dir(diskDest), 0755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(diskDest), 0750); err != nil {
 			return fmt.Errorf("failed to create directory for disk '%s': %w", diskDest, err)
 		}
 
@@ -88,7 +88,7 @@ func EnsureRuntimeAssets(cfg *config.VMConfig, env *runtime.Environment, vmDir s
 			}
 			for _, src := range candidates {
 				if data, err := os.ReadFile(src); err == nil {
-					if writeErr := os.WriteFile(varsDest, data, 0644); writeErr != nil {
+					if writeErr := os.WriteFile(varsDest, data, 0600); writeErr != nil {
 						return fmt.Errorf("failed to initialize UEFI NVRAM at '%s': %w", varsDest, writeErr)
 					}
 					fmt.Printf("[Provisioning] Initialized UEFI NVRAM: %s (from %s)\n", cfg.Firmware.Vars, filepath.Base(src))

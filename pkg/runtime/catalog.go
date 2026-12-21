@@ -41,8 +41,8 @@ type CatalogRepoEntry struct {
 	Error             string         `json:"error,omitempty"`
 }
 
-// RuntimeCatalog is the cached catalog snapshot written by `uvm runtime update`.
-type RuntimeCatalog struct {
+// Catalog is the cached catalog snapshot written by `uvm runtime update`.
+type Catalog struct {
 	Schema              int                `json:"schema"`
 	LastCheckedAt       string             `json:"last_checked_at"`
 	RefreshIntervalDays int                `json:"refresh_interval_days"`
@@ -55,7 +55,7 @@ func CatalogPath() string {
 }
 
 // LoadCatalog reads runtime-catalog.json if present, returning (nil, nil) if absent.
-func LoadCatalog(path string) (*RuntimeCatalog, error) {
+func LoadCatalog(path string) (*Catalog, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -63,7 +63,7 @@ func LoadCatalog(path string) (*RuntimeCatalog, error) {
 		}
 		return nil, fmt.Errorf("failed to read runtime catalog at %s: %w", path, err)
 	}
-	var cat RuntimeCatalog
+	var cat Catalog
 	if err := json.Unmarshal(data, &cat); err != nil {
 		return nil, fmt.Errorf("failed to parse runtime catalog at %s: %w", path, err)
 	}
@@ -71,8 +71,8 @@ func LoadCatalog(path string) (*RuntimeCatalog, error) {
 }
 
 // SaveCatalog writes runtime-catalog.json atomically into path.
-func SaveCatalog(path string, cat *RuntimeCatalog) error {
-	if err := os.MkdirAll(filepath.Dir(path), 0755); err != nil {
+func SaveCatalog(path string, cat *Catalog) error {
+	if err := os.MkdirAll(filepath.Dir(path), 0750); err != nil {
 		return err
 	}
 	data, err := json.MarshalIndent(cat, "", "  ")
@@ -103,7 +103,7 @@ func SaveCatalog(path string, cat *RuntimeCatalog) error {
 }
 
 // IsCatalogStale reports whether cat is nil, has an invalid timestamp, or is older than maxAge.
-func IsCatalogStale(cat *RuntimeCatalog, now time.Time, maxAge time.Duration) bool {
+func IsCatalogStale(cat *Catalog, now time.Time, maxAge time.Duration) bool {
 	if cat == nil || strings.TrimSpace(cat.LastCheckedAt) == "" {
 		return true
 	}
@@ -134,13 +134,13 @@ type externalCatalogDoc struct {
 
 // RefreshCatalog queries GitHub Releases for all known repos (plus optional external
 // HTTPS catalog URLs) and merges them with locally installed 4-level runtime versions.
-func RefreshCatalog(input CatalogRefreshInput) (*RuntimeCatalog, error) {
+func RefreshCatalog(input CatalogRefreshInput) (*Catalog, error) {
 	opts := defaultInstallerOptions()
 	opts.runtimesBase = input.RuntimesDir
 	return refreshCatalogWithOptions(input, opts)
 }
 
-func refreshCatalogWithOptions(input CatalogRefreshInput, opts installerOptions) (*RuntimeCatalog, error) {
+func refreshCatalogWithOptions(input CatalogRefreshInput, opts installerOptions) (*Catalog, error) {
 	if opts.apiBase == "" {
 		opts.apiBase = githubAPIBase
 	}
@@ -232,7 +232,7 @@ func refreshCatalogWithOptions(input CatalogRefreshInput, opts installerOptions)
 		entries = append(entries, entry)
 	}
 
-	return &RuntimeCatalog{
+	return &Catalog{
 		Schema:              1,
 		LastCheckedAt:       time.Now().UTC().Format(time.RFC3339),
 		RefreshIntervalDays: 7,
@@ -249,7 +249,7 @@ func fetchExternalCatalogRepos(opts installerOptions, url string) ([]string, err
 	if err != nil {
 		return nil, err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("HTTP %d", resp.StatusCode)
 	}

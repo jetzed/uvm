@@ -162,10 +162,10 @@ func ensureRuntimeWithOptions(cfg *config.VMConfig, opts installerOptions) (*Env
 	if err != nil {
 		return nil, err
 	}
-	defer os.Remove(tmpZip)
+	defer func() { _ = os.Remove(tmpZip) }()
 
 	parentDir := filepath.Dir(targetDir)
-	if err := os.MkdirAll(parentDir, 0755); err != nil {
+	if err := os.MkdirAll(parentDir, 0750); err != nil {
 		return nil, err
 	}
 	tmpDir, err := os.MkdirTemp(parentDir, ".uvm-runtime-*")
@@ -176,7 +176,7 @@ func ensureRuntimeWithOptions(cfg *config.VMConfig, opts installerOptions) (*Env
 		_ = os.RemoveAll(tmpDir)
 		return nil, fmt.Errorf("failed to extract %s: %w", asset.Name, err)
 	}
-	if err := WriteRuntimeMeta(tmpDir, RuntimeMeta{
+	if err := WriteRuntimeMeta(tmpDir, Meta{
 		Owner:       owner,
 		Repo:        repo,
 		Version:     resolvedVer,
@@ -225,7 +225,7 @@ func fetchRelease(opts installerOptions, apiURL string) (*ghRelease, error) {
 	if err != nil {
 		return nil, fmt.Errorf("failed to query GitHub release: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("GitHub release query failed (%s): HTTP %d", apiURL, resp.StatusCode)
@@ -354,7 +354,7 @@ func fetchChecksumFromAsset(opts installerOptions, url, assetName string) (strin
 	if err != nil {
 		return "", err
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("checksum download failed (%s): HTTP %d", url, resp.StatusCode)
 	}
@@ -396,7 +396,7 @@ func downloadAndVerifySHA256(opts installerOptions, url, expectedSHA256 string) 
 	if err != nil {
 		return "", fmt.Errorf("download failed: %w", err)
 	}
-	defer resp.Body.Close()
+	defer func() { _ = resp.Body.Close() }()
 
 	if resp.StatusCode != http.StatusOK {
 		return "", fmt.Errorf("download failed (%s): HTTP %d", url, resp.StatusCode)
@@ -467,7 +467,7 @@ func extractZip(zipPath, destDir string) error {
 	if err != nil {
 		return err
 	}
-	defer r.Close()
+	defer func() { _ = r.Close() }()
 
 	if len(r.File) > maxArchiveEntries {
 		return fmt.Errorf("archive contains too many entries (%d > %d)", len(r.File), maxArchiveEntries)
@@ -477,7 +477,7 @@ func extractZip(zipPath, destDir string) error {
 	if err != nil {
 		return err
 	}
-	if err := os.MkdirAll(destAbs, 0755); err != nil {
+	if err := os.MkdirAll(destAbs, 0750); err != nil {
 		return err
 	}
 
@@ -486,8 +486,11 @@ func extractZip(zipPath, destDir string) error {
 		if f.Mode()&os.ModeSymlink != 0 {
 			return fmt.Errorf("refusing symlink entry in runtime archive: %s", f.Name)
 		}
+		if filepath.IsAbs(f.Name) {
+			return fmt.Errorf("refusing absolute path in runtime archive: %s", f.Name)
+		}
 
-		target := filepath.Join(destAbs, f.Name)
+		target := filepath.Join(destAbs, f.Name) //nolint:gosec // G305: contained check enforced below via filepath.Rel
 		targetAbs, err := filepath.Abs(target)
 		if err != nil {
 			return err
@@ -498,12 +501,12 @@ func extractZip(zipPath, destDir string) error {
 		}
 
 		if f.FileInfo().IsDir() {
-			if err := os.MkdirAll(targetAbs, 0755); err != nil {
+			if err := os.MkdirAll(targetAbs, 0750); err != nil {
 				return err
 			}
 			continue
 		}
-		if err := os.MkdirAll(filepath.Dir(targetAbs), 0755); err != nil {
+		if err := os.MkdirAll(filepath.Dir(targetAbs), 0750); err != nil {
 			return err
 		}
 

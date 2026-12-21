@@ -130,7 +130,7 @@ func handleRuntimeList() {
 	printCatalogSummary(cat)
 }
 
-func printCatalogSummary(cat *runtime.RuntimeCatalog) {
+func printCatalogSummary(cat *runtime.Catalog) {
 	if len(cat.Repos) == 0 {
 		fmt.Println("  (No runtime repositories discovered yet. Configure runtime_sources in config.yaml or create a VM.)")
 		return

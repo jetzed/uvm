@@ -241,7 +241,7 @@ func TestExtractZipRejectsTraversalAndSymlink(t *testing.T) {
 			mode os.FileMode
 		}{{name: "../../evil.txt", body: "boom", mode: 0644}})
 		zipPath := filepath.Join(t.TempDir(), "slip.zip")
-		if err := os.WriteFile(zipPath, data, 0644); err != nil {
+		if err := os.WriteFile(zipPath, data, 0600); err != nil {
 			t.Fatal(err)
 		}
 		if err := extractZip(zipPath, t.TempDir()); err == nil || !strings.Contains(err.Error(), "escaping destination") {
@@ -256,7 +256,7 @@ func TestExtractZipRejectsTraversalAndSymlink(t *testing.T) {
 			mode os.FileMode
 		}{{name: "link", body: "/etc/passwd", mode: os.ModeSymlink | 0777}})
 		zipPath := filepath.Join(t.TempDir(), "sym.zip")
-		if err := os.WriteFile(zipPath, data, 0644); err != nil {
+		if err := os.WriteFile(zipPath, data, 0600); err != nil {
 			t.Fatal(err)
 		}
 		if err := extractZip(zipPath, t.TempDir()); err == nil || !strings.Contains(err.Error(), "symlink") {
@@ -270,16 +270,16 @@ func TestAtomicReplaceDirReplacesAndCleansBackup(t *testing.T) {
 	target := filepath.Join(base, "target")
 	tmp := filepath.Join(base, "tmp")
 
-	if err := os.MkdirAll(target, 0755); err != nil {
+	if err := os.MkdirAll(target, 0750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(target, "old.txt"), []byte("old"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(target, "old.txt"), []byte("old"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.MkdirAll(tmp, 0755); err != nil {
+	if err := os.MkdirAll(tmp, 0750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(tmp, "new.txt"), []byte("new"), 0644); err != nil {
+	if err := os.WriteFile(filepath.Join(tmp, "new.txt"), []byte("new"), 0600); err != nil {
 		t.Fatal(err)
 	}
 

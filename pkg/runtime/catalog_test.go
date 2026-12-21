@@ -19,7 +19,7 @@ func TestCatalogSaveLoadAndStaleness(t *testing.T) {
 	}
 
 	now := time.Now().UTC().Truncate(time.Second)
-	cat := &RuntimeCatalog{
+	cat := &Catalog{
 		Schema:              1,
 		LastCheckedAt:       now.Add(-8 * 24 * time.Hour).Format(time.RFC3339),
 		RefreshIntervalDays: 7,
@@ -54,10 +54,10 @@ func TestRefreshCatalogMergesInstalledAndRemote(t *testing.T) {
 		suffix = ".exe"
 	}
 	pkgBin := filepath.Join(runtimes, "owner", "emu", "v1.0.0", "emu-portable", "bin")
-	if err := os.MkdirAll(pkgBin, 0755); err != nil {
+	if err := os.MkdirAll(pkgBin, 0750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(pkgBin, "qemu-system-x86_64"+suffix), []byte("qemu"), 0755); err != nil {
+	if err := os.WriteFile(filepath.Join(pkgBin, "qemu-system-x86_64"+suffix), []byte("qemu"), 0600); err != nil {
 		t.Fatal(err)
 	}
 

@@ -84,7 +84,7 @@ func selectRuntimeInteractive(
 
 	if cat, err := runtime.LoadCatalog(runtime.CatalogPath()); err == nil && cat != nil {
 		if runtime.IsCatalogStale(cat, time.Now().UTC(), runtime.DefaultCatalogRefreshInterval) {
-			fmt.Fprintf(out, "\n[INFO] Runtime catalog cache is older than 7 days (last checked: %s). Run 'uvm runtime update' to refresh.\n", cat.LastCheckedAt)
+			_, _ = fmt.Fprintf(out, "\n[INFO] Runtime catalog cache is older than 7 days (last checked: %s). Run 'uvm runtime update' to refresh.\n", cat.LastCheckedAt)
 		}
 		for _, r := range cat.Repos {
 			if r.LatestTag == "" || r.Error != "" {
@@ -117,11 +117,11 @@ func selectRuntimeInteractive(
 		custom: true,
 	})
 
-	fmt.Fprintln(out, "\nNo matching runtime is ready for this VM. Choose one for this run:")
+	_, _ = fmt.Fprintln(out, "\nNo matching runtime is ready for this VM. Choose one for this run:")
 	for i, c := range choices {
-		fmt.Fprintf(out, "  [%d] %s\n", i+1, c.label)
+		_, _ = fmt.Fprintf(out, "  [%d] %s\n", i+1, c.label)
 	}
-	fmt.Fprint(out, "Select option (or press Enter to cancel): ")
+	_, _ = fmt.Fprint(out, "Select option (or press Enter to cancel): ")
 
 	reader := bufio.NewReader(in)
 	line, _ := reader.ReadString('\n')
@@ -143,7 +143,7 @@ func selectRuntimeInteractive(
 		if vmLocalBase == "" || filepath.Clean(vmLocalBase) == filepath.Clean(sharedBase) {
 			return sharedBase
 		}
-		fmt.Fprintf(out, "Install destination:\n  [1] Shared store (%s) [default]\n  [2] Inside this VM (%s)\nChoose destination [1]: ", sharedBase, vmLocalBase)
+		_, _ = fmt.Fprintf(out, "Install destination:\n  [1] Shared store (%s) [default]\n  [2] Inside this VM (%s)\nChoose destination [1]: ", sharedBase, vmLocalBase)
 		destLine, _ := reader.ReadString('\n')
 		if strings.TrimSpace(destLine) == "2" {
 			return vmLocalBase
@@ -152,7 +152,7 @@ func selectRuntimeInteractive(
 	}
 
 	if chosen.custom {
-		fmt.Fprint(out, "Enter executable path or owner/repo[@tag]: ")
+		_, _ = fmt.Fprint(out, "Enter executable path or owner/repo[@tag]: ")
 		customIn, _ := reader.ReadString('\n')
 		customIn = strings.Trim(strings.TrimSpace(customIn), `"`)
 		if customIn == "" {
@@ -217,7 +217,7 @@ func selectRuntimeInteractive(
 
 	save := false
 	if cfgFile != "" {
-		fmt.Fprintf(out, "Save this runtime selection to %s? [y/N]: ", cfgFile)
+		_, _ = fmt.Fprintf(out, "Save this runtime selection to %s? [y/N]: ", cfgFile)
 		ans, _ := reader.ReadString('\n')
 		ans = strings.ToLower(strings.TrimSpace(ans))
 		save = ans == "y" || ans == "yes"

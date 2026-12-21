@@ -17,7 +17,7 @@ func TestEmbeddedMinimalIsAgnosticAndValid(t *testing.T) {
 	}
 
 	tmp := filepath.Join(t.TempDir(), "vm.yaml")
-	if err := os.WriteFile(tmp, []byte(raw), 0644); err != nil {
+	if err := os.WriteFile(tmp, []byte(raw), 0600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -48,7 +48,7 @@ func TestRenderMinimalSubstitutesAndValidates(t *testing.T) {
 	}
 
 	tmp := filepath.Join(t.TempDir(), "vm.yaml")
-	if err := os.WriteFile(tmp, []byte(rendered), 0644); err != nil {
+	if err := os.WriteFile(tmp, []byte(rendered), 0600); err != nil {
 		t.Fatal(err)
 	}
 
@@ -119,7 +119,7 @@ func TestRenderMinimalSupportsRuntimeAsset(t *testing.T) {
 		t.Fatalf("RenderMinimal failed: %v", err)
 	}
 	tmp := filepath.Join(t.TempDir(), "vm.yaml")
-	if err := os.WriteFile(tmp, []byte(rendered), 0644); err != nil {
+	if err := os.WriteFile(tmp, []byte(rendered), 0600); err != nil {
 		t.Fatal(err)
 	}
 	cfg, err := config.LoadVMConfig(tmp)

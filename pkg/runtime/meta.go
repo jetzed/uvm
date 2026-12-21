@@ -9,11 +9,11 @@ import (
 
 const metaFileName = ".uvm-meta.json"
 
-// RuntimeMeta records provenance for an installed 4-level runtime package directory
+// Meta records provenance for an installed 4-level runtime package directory
 // (<runtimes>/<owner>/<repo>/<version>/<asset-stem>/) so manual folder moves or deletions
 // never drift from a central index, and identical SHA-256 archives across releases are
 // reused without re-downloading.
-type RuntimeMeta struct {
+type Meta struct {
 	Owner       string `json:"owner"`
 	Repo        string `json:"repo"`
 	Version     string `json:"version"`
@@ -29,23 +29,23 @@ type InstalledRuntime struct {
 	Version   string
 	AssetStem string
 	Dir       string
-	Meta      *RuntimeMeta
+	Meta      *Meta
 	Env       *Environment
 }
 
 // WriteRuntimeMeta writes .uvm-meta.json inside runtimeDir.
-func WriteRuntimeMeta(runtimeDir string, meta RuntimeMeta) error {
+func WriteRuntimeMeta(runtimeDir string, meta Meta) error {
 	meta.SHA256 = strings.ToLower(strings.TrimPrefix(strings.TrimSpace(meta.SHA256), "sha256:"))
 	data, err := json.MarshalIndent(meta, "", "  ")
 	if err != nil {
 		return err
 	}
 	data = append(data, '\n')
-	return os.WriteFile(filepath.Join(runtimeDir, metaFileName), data, 0644)
+	return os.WriteFile(filepath.Join(runtimeDir, metaFileName), data, 0600)
 }
 
 // ReadRuntimeMeta reads .uvm-meta.json inside runtimeDir, returning (nil, nil) if absent.
-func ReadRuntimeMeta(runtimeDir string) (*RuntimeMeta, error) {
+func ReadRuntimeMeta(runtimeDir string) (*Meta, error) {
 	data, err := os.ReadFile(filepath.Join(runtimeDir, metaFileName))
 	if err != nil {
 		if os.IsNotExist(err) {
@@ -53,7 +53,7 @@ func ReadRuntimeMeta(runtimeDir string) (*RuntimeMeta, error) {
 		}
 		return nil, err
 	}
-	var m RuntimeMeta
+	var m Meta
 	if err := json.Unmarshal(data, &m); err != nil {
 		return nil, err
 	}

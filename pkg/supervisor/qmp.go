@@ -158,7 +158,7 @@ func (c *QMPClient) QueryStatus() (*VMStatus, error) {
 	if err != nil {
 		return nil, err
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	cmd := qmpCommand{Execute: "query-status"}
 	data, _ := json.Marshal(cmd)
@@ -188,7 +188,7 @@ func (c *QMPClient) Powerdown() error {
 	if err != nil {
 		return err
 	}
-	defer conn.Close()
+	defer func() { _ = conn.Close() }()
 
 	cmd := qmpCommand{Execute: "system_powerdown"}
 	data, _ := json.Marshal(cmd)
