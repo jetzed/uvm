@@ -24,7 +24,6 @@ type doctorDeps struct {
 	queryWinFeat  func() (string, error)
 	checkKVM      func() error
 	queryDarwinHV func() (string, error)
-	lookPath      func(string) (string, error)
 }
 
 func defaultDoctorDeps() doctorDeps {
@@ -49,11 +48,10 @@ func defaultDoctorDeps() doctorDeps {
 			out, err := exec.Command("sysctl", "-n", "kern.hv_support").Output()
 			return strings.TrimSpace(string(out)), err
 		},
-		lookPath: exec.LookPath,
 	}
 }
 
-// RunDiagnostics validates host hypervisor, storage paths, and emulator tools.
+// RunDiagnostics validates host hypervisor, storage paths, and isolated runtime store.
 func RunDiagnostics() []CheckResult {
 	return runDiagnosticsWithDeps(defaultDoctorDeps())
 }
@@ -152,6 +150,8 @@ func checkHypervisor(d doctorDeps) CheckResult {
 	}
 }
 
+// checkQEMUAvailability scans strictly the 3-level isolated runtime store
+// (<runtimes>/<owner>/<repo>/<version>) with no flat-folder or PATH fallback.
 func checkQEMUAvailability(d doctorDeps) []CheckResult {
 	suffix := ""
 	if d.goos == "windows" {
@@ -161,17 +161,39 @@ func checkQEMUAvailability(d doctorDeps) []CheckResult {
 	var foundRuntimes []string
 	var detectedQemuImg string
 
-	if entries, err := os.ReadDir(d.paths.Runtimes); err == nil {
-		for _, entry := range entries {
-			if !entry.IsDir() {
+	owners, err := os.ReadDir(d.paths.Runtimes)
+	if err == nil {
+		for _, owner := range owners {
+			if !owner.IsDir() {
 				continue
 			}
-			rtDir := filepath.Join(d.paths.Runtimes, entry.Name())
-			if findBinaryInDir(rtDir, []string{"qemu-system-x86_64" + suffix, "qemu-system-aarch64" + suffix}) != "" {
-				foundRuntimes = append(foundRuntimes, entry.Name())
+			ownerDir := filepath.Join(d.paths.Runtimes, owner.Name())
+			repos, err := os.ReadDir(ownerDir)
+			if err != nil {
+				continue
 			}
-			if detectedQemuImg == "" {
-				detectedQemuImg = findBinaryInDir(rtDir, []string{"qemu-img" + suffix})
+			for _, repo := range repos {
+				if !repo.IsDir() {
+					continue
+				}
+				repoDir := filepath.Join(ownerDir, repo.Name())
+				versions, err := os.ReadDir(repoDir)
+				if err != nil {
+					continue
+				}
+				for _, ver := range versions {
+					if !ver.IsDir() {
+						continue
+					}
+					rtDir := filepath.Join(repoDir, ver.Name())
+					label := fmt.Sprintf("%s/%s@%s", owner.Name(), repo.Name(), ver.Name())
+					if findBinaryInDir(rtDir, []string{"qemu-system-x86_64" + suffix, "qemu-system-aarch64" + suffix}) != "" {
+						foundRuntimes = append(foundRuntimes, label)
+					}
+					if detectedQemuImg == "" {
+						detectedQemuImg = findBinaryInDir(rtDir, []string{"qemu-img" + suffix})
+					}
+				}
 			}
 		}
 	}
@@ -183,24 +205,15 @@ func checkQEMUAvailability(d doctorDeps) []CheckResult {
 			Status:    "OK",
 			Details:   fmt.Sprintf("Installed runtime(s): %s", strings.Join(foundRuntimes, ", ")),
 		}
-	} else if pathExe := lookupAny(d.lookPath, []string{"qemu-system-x86_64" + suffix, "qemu-system-aarch64" + suffix}); pathExe != "" {
-		emuResult = CheckResult{
-			Component: "QEMU Emulator",
-			Status:    "OK",
-			Details:   fmt.Sprintf("System PATH: %s", pathExe),
-		}
 	} else {
 		emuResult = CheckResult{
 			Component: "QEMU Emulator",
 			Status:    "WARN",
-			Details:   fmt.Sprintf("No QEMU binary found in %s or system PATH", d.paths.Runtimes),
+			Details:   fmt.Sprintf("No isolated runtime found under %s/<owner>/<repo>/<version>", d.paths.Runtimes),
 		}
 	}
 
 	var imgResult CheckResult
-	if detectedQemuImg == "" {
-		detectedQemuImg = lookupAny(d.lookPath, []string{"qemu-img" + suffix})
-	}
 	if detectedQemuImg != "" {
 		imgResult = CheckResult{
 			Component: "Disk Tool (qemu-img)",
@@ -211,7 +224,7 @@ func checkQEMUAvailability(d doctorDeps) []CheckResult {
 		imgResult = CheckResult{
 			Component: "Disk Tool (qemu-img)",
 			Status:    "WARN",
-			Details:   "qemu-img not found in runtimes store or PATH (required for lazy disk creation)",
+			Details:   "qemu-img not found in isolated runtime store (required for lazy disk creation)",
 		}
 	}
 
@@ -225,15 +238,6 @@ func findBinaryInDir(baseDir string, names []string) string {
 			if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
 				return cand
 			}
-		}
-	}
-	return ""
-}
-
-func lookupAny(lookPath func(string) (string, error), names []string) string {
-	for _, name := range names {
-		if p, err := lookPath(name); err == nil && p != "" {
-			return p
 		}
 	}
 	return ""

@@ -53,8 +53,9 @@ func compilePeripherals(cfg *config.VMConfig) ([]string, error) {
 			secModel = "mapped-xattr"
 		}
 		args = append(args,
-			"-fsdev", fmt.Sprintf("local,id=fsdev0,path=%s,security_model=%s", cfg.Peripherals.SharedFolder.HostPath, secModel),
-			"-device", fmt.Sprintf("virtio-9p-pci,fsdev=fsdev0,mount_tag=%s", tag),
+			"-fsdev", fmt.Sprintf("local,id=fsdev0,path=%s,security_model=%s",
+				escapeQEMUParam(cfg.Peripherals.SharedFolder.HostPath), escapeQEMUParam(secModel)),
+			"-device", fmt.Sprintf("virtio-9p-pci,fsdev=fsdev0,mount_tag=%s", escapeQEMUParam(tag)),
 		)
 	}
 
@@ -65,7 +66,7 @@ func compilePeripherals(cfg *config.VMConfig) ([]string, error) {
 
 	// 6. Serial Console Output (Only active when logging.enabled is true)
 	if cfg.Logging.Enabled && cfg.Logging.SerialLog != "" && cfg.Logging.SerialLog != "none" {
-		args = append(args, "-serial", fmt.Sprintf("file:%s", cfg.Logging.SerialLog))
+		args = append(args, "-serial", fmt.Sprintf("file:%s", escapeQEMUParam(cfg.Logging.SerialLog)))
 	}
 
 	// 7. USB Webcam Host Passthrough

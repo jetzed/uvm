@@ -1,0 +1,23 @@
+#!/usr/bin/env sh
+set -eu
+
+# Fast formatting check on staged Go files
+STAGED_GO="$(git diff --cached --name-only --diff-filter=ACM -- '*.go' || true)"
+if [ -n "$STAGED_GO" ]; then
+	UNFORMATTED="$(gofmt -l $STAGED_GO)"
+	if [ -n "$UNFORMATTED" ]; then
+		echo "[pre-commit] Unformatted Go files (run 'gofmt -w' or 'make fmt'):"
+		echo "$UNFORMATTED"
+		exit 1
+	fi
+fi
+
+# Secret scan on staged diff when gitleaks is installed
+if command -v gitleaks >/dev/null 2>&1; then
+	gitleaks protect --staged --redact
+else
+	echo "[pre-commit] Warning: gitleaks not installed; secret scan skipped locally."
+fi
+
+# Fast static analysis
+go vet ./...

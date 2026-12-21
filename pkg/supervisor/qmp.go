@@ -9,6 +9,8 @@ import (
 	"time"
 )
 
+const maxQMPEventsSkipped = 64
+
 // QMPClient manages JSON-RPC communication with QEMU Monitor Protocol.
 type QMPClient struct {
 	network string
@@ -71,6 +73,7 @@ type qmpCommand struct {
 }
 
 type qmpResponse struct {
+	Event  string          `json:"event"`
 	Return json.RawMessage `json:"return"`
 	Error  *struct {
 		Class string `json:"class"`
@@ -78,29 +81,53 @@ type qmpResponse struct {
 	} `json:"error"`
 }
 
-// ConnectAndHandshake establishes socket connection and enters command mode.
+func readQMPResponse(reader *bufio.Reader) (*qmpResponse, error) {
+	for i := 0; i < maxQMPEventsSkipped; i++ {
+		line, err := reader.ReadBytes('\n')
+		if err != nil {
+			return nil, err
+		}
+		var resp qmpResponse
+		if err := json.Unmarshal(line, &resp); err != nil {
+			return nil, err
+		}
+		// Skip asynchronous QMP event notifications while waiting for the command reply.
+		if resp.Event != "" && resp.Return == nil && resp.Error == nil {
+			continue
+		}
+		return &resp, nil
+	}
+	return nil, fmt.Errorf("exceeded maximum skipped QMP events (%d)", maxQMPEventsSkipped)
+}
+
 func (c *QMPClient) connect() (net.Conn, *bufio.Reader, error) {
 	dialFn := c.dial
 	if dialFn == nil {
 		dialFn = net.DialTimeout
 	}
-	conn, err := dialFn(c.network, c.address, c.timeout)
+	timeout := c.timeout
+	if timeout <= 0 {
+		timeout = 3 * time.Second
+	}
+
+	conn, err := dialFn(c.network, c.address, timeout)
 	if err != nil {
 		return nil, nil, fmt.Errorf("machine is offline or QMP socket unavailable: %w", err)
 	}
+	_ = conn.SetDeadline(time.Now().Add(timeout))
 
 	reader := bufio.NewReader(conn)
 
 	// 1. Read greeting banner
 	greetingLine, err := reader.ReadBytes('\n')
 	if err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, nil, fmt.Errorf("failed to read QMP greeting: %w", err)
 	}
 
 	var greeting qmpGreeting
 	if err := json.Unmarshal(greetingLine, &greeting); err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, nil, fmt.Errorf("invalid QMP greeting JSON: %w", err)
 	}
 
@@ -108,20 +135,18 @@ func (c *QMPClient) connect() (net.Conn, *bufio.Reader, error) {
 	handshake := qmpCommand{Execute: "qmp_capabilities"}
 	data, _ := json.Marshal(handshake)
 	if _, err := conn.Write(append(data, '\n')); err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, nil, fmt.Errorf("failed to send qmp_capabilities: %w", err)
 	}
 
-	respLine, err := reader.ReadBytes('\n')
+	resp, err := readQMPResponse(reader)
 	if err != nil {
-		conn.Close()
+		_ = conn.Close()
 		return nil, nil, fmt.Errorf("failed to read qmp_capabilities response: %w", err)
 	}
-
-	var resp qmpResponse
-	if err := json.Unmarshal(respLine, &resp); err != nil || resp.Error != nil {
-		conn.Close()
-		return nil, nil, fmt.Errorf("QMP capabilities handshake rejected: %v", resp.Error)
+	if resp.Error != nil {
+		_ = conn.Close()
+		return nil, nil, fmt.Errorf("QMP capabilities handshake rejected: %s", resp.Error.Desc)
 	}
 
 	return conn, reader, nil
@@ -141,13 +166,8 @@ func (c *QMPClient) QueryStatus() (*VMStatus, error) {
 		return nil, err
 	}
 
-	respLine, err := reader.ReadBytes('\n')
+	resp, err := readQMPResponse(reader)
 	if err != nil {
-		return nil, err
-	}
-
-	var resp qmpResponse
-	if err := json.Unmarshal(respLine, &resp); err != nil {
 		return nil, err
 	}
 	if resp.Error != nil {
@@ -176,13 +196,8 @@ func (c *QMPClient) Powerdown() error {
 		return err
 	}
 
-	respLine, err := reader.ReadBytes('\n')
+	resp, err := readQMPResponse(reader)
 	if err != nil {
-		return err
-	}
-
-	var resp qmpResponse
-	if err := json.Unmarshal(respLine, &resp); err != nil {
 		return err
 	}
 	if resp.Error != nil {

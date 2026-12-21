@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"runtime"
+	"strings"
 
 	"gopkg.in/yaml.v3"
 )
@@ -29,32 +30,30 @@ func LoadVMConfig(filePath string) (*VMConfig, error) {
 	return &cfg, nil
 }
 
-// ApplyDefaults assigns sensible default values to unpopulated fields.
+// ApplyDefaults assigns neutral, OS-agnostic defaults to unpopulated fields.
+// No distribution presets, runtime repositories, or guest service ports are assumed.
 func ApplyDefaults(cfg *VMConfig) {
 	if cfg.Version == "" {
-		cfg.Version = "1"
+		cfg.Version = SchemaVersion
 	}
 	if cfg.Machine.Arch == "" {
 		cfg.Machine.Arch = "x86_64"
 	}
 	if cfg.Machine.Chipset == "" {
-		cfg.Machine.Chipset = "q35"
-	}
-	if cfg.Machine.RTCBase == "" {
-		if cfg.OS == "windows" {
-			cfg.Machine.RTCBase = "localtime"
+		if cfg.Machine.Arch == "aarch64" {
+			cfg.Machine.Chipset = "virt"
 		} else {
-			cfg.Machine.RTCBase = "utc"
+			cfg.Machine.Chipset = "q35"
 		}
 	}
-	if cfg.Runtime.Flavor == "" {
-		cfg.Runtime.Flavor = "winq-emu"
+	if cfg.Machine.RTCBase == "" {
+		cfg.Machine.RTCBase = "utc"
 	}
-	if cfg.Runtime.Version == "" {
-		cfg.Runtime.Version = "alpha10"
+	if cfg.Runtime.Executable == "" && cfg.Runtime.Flavor != "" && strings.TrimSpace(cfg.Runtime.Version) == "" {
+		cfg.Runtime.Version = "latest"
 	}
 	if cfg.Hardware.CPU.Cores <= 0 {
-		cfg.Hardware.CPU.Cores = 4
+		cfg.Hardware.CPU.Cores = 2
 	}
 	if cfg.Hardware.CPU.Sockets <= 0 {
 		cfg.Hardware.CPU.Sockets = 1
@@ -66,24 +65,16 @@ func ApplyDefaults(cfg *VMConfig) {
 		cfg.Hardware.CPU.Model = "host"
 	}
 	if cfg.Hardware.Memory.Size == "" {
-		cfg.Hardware.Memory.Size = "8G"
+		cfg.Hardware.Memory.Size = "4G"
 	}
 	if cfg.Acceleration.Mode == "" {
-		if cfg.OS == "windows" {
-			cfg.Acceleration.Mode = "hyperv-safe"
-		} else {
-			cfg.Acceleration.Mode = "raw-native"
-		}
+		cfg.Acceleration.Mode = "tcg"
 	}
 	if cfg.Acceleration.Backend == "" {
 		cfg.Acceleration.Backend = "auto"
 	}
 	if cfg.Graphics.Mode == "" {
-		if cfg.OS == "windows" {
-			cfg.Graphics.Mode = "virtio-2d"
-		} else {
-			cfg.Graphics.Mode = "venus-3d"
-		}
+		cfg.Graphics.Mode = "vga"
 	}
 	if cfg.Graphics.Display == "" {
 		cfg.Graphics.Display = "sdl"
@@ -99,20 +90,20 @@ func ApplyDefaults(cfg *VMConfig) {
 		cfg.Firmware.Type = "uefi"
 	}
 	if cfg.Firmware.Type == "uefi" && cfg.Firmware.Vars == "" {
-		cfg.Firmware.Vars = "edk2-i386-vars.fd"
+		if cfg.Machine.Arch == "aarch64" {
+			cfg.Firmware.Vars = "edk2-arm-vars.fd"
+		} else {
+			cfg.Firmware.Vars = "edk2-i386-vars.fd"
+		}
 	}
 	if cfg.Network.Mode == "" {
-		cfg.Network.Mode = "nat-portfwd"
+		cfg.Network.Mode = "nat"
 	}
 	if cfg.Network.Model == "" {
 		cfg.Network.Model = "virtio-net-pci"
 	}
 	if cfg.Peripherals.Audio == "" {
-		if cfg.OS == "windows" {
-			cfg.Peripherals.Audio = "intel-hda"
-		} else {
-			cfg.Peripherals.Audio = "virtio"
-		}
+		cfg.Peripherals.Audio = "none"
 	}
 	if cfg.Peripherals.AudioBackend == "" {
 		cfg.Peripherals.AudioBackend = "sdl"
@@ -121,14 +112,10 @@ func ApplyDefaults(cfg *VMConfig) {
 		cfg.Peripherals.AudioRate = 48000
 	}
 	if cfg.Peripherals.Pointer == "" {
-		if cfg.OS == "windows" {
-			cfg.Peripherals.Pointer = "tablet"
-		} else {
-			cfg.Peripherals.Pointer = "tablet-pinch"
-		}
+		cfg.Peripherals.Pointer = "tablet"
 	}
 	if cfg.Peripherals.Keyboard == "" {
-		cfg.Peripherals.Keyboard = "virtio"
+		cfg.Peripherals.Keyboard = "usb"
 	}
 	if cfg.Peripherals.SharedFolder.HostPath != "" && cfg.Peripherals.SharedFolder.SecurityModel == "" {
 		cfg.Peripherals.SharedFolder.SecurityModel = "mapped-xattr"
@@ -137,12 +124,12 @@ func ApplyDefaults(cfg *VMConfig) {
 		cfg.QMP.Host = "127.0.0.1"
 	}
 
-	// Logging defaults: purely opt-in (default is false, zero logs written to disk)
+	// Logging defaults: purely opt-in (default is false, zero logs written to disk).
 	if cfg.Logging.Enabled {
 		if cfg.Logging.QemuLog == "" {
 			cfg.Logging.QemuLog = "qemu.log"
 		}
-		if cfg.Logging.SerialLog == "" && cfg.OS != "windows" {
+		if cfg.Logging.SerialLog == "" {
 			cfg.Logging.SerialLog = "serial0.log"
 		}
 	}
@@ -168,7 +155,7 @@ func ApplyDefaults(cfg *VMConfig) {
 
 // DetectDiskFormat inspects file extension to determine the QEMU driver format.
 func DetectDiskFormat(path string) string {
-	ext := filepath.Ext(path)
+	ext := strings.ToLower(filepath.Ext(path))
 	switch ext {
 	case ".raw", ".img":
 		return "raw"

@@ -7,43 +7,92 @@ on:
   pull_request:
     branches: [main]
 
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
   build:
-    name: Build & Test
+    name: Build & Test (${{ matrix.os }} / Go ${{ matrix.go }})
     runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
     strategy:
+      fail-fast: false
       matrix:
         os: [ubuntu-latest, windows-latest]
-        go: ["1.23", "1.24"]
+        go: ["1.26", "1.27"]
 
     steps:
       - name: Checkout Code
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7 # TODO(pin-sha)
 
       - name: Set up Go
-        uses: actions/setup-go@v5
+        uses: actions/setup-go@v7 # TODO(pin-sha)
         with:
           go-version: ${{ matrix.go }}
 
       - name: Verify Module Dependencies
         run: go mod verify
 
+      - name: Check Formatting (gofmt)
+        shell: bash
+        run: |
+          UNFORMATTED="$(gofmt -l .)"
+          if [[ -n "$UNFORMATTED" ]]; then
+            echo "Unformatted Go files:"
+            echo "$UNFORMATTED"
+            exit 1
+          fi
+
       - name: Run Vet
         run: go vet ./...
 
       - name: Run Unit Tests (POSIX with race detector)
         if: runner.os != 'Windows'
-        run: go test -v -race ./...
+        run: go test -v -race -cover ./...
 
       - name: Run Unit Tests (Windows)
         if: runner.os == 'Windows'
         run: go test -v -cover ./...
 
+      - name: Verify Tag Parity (on v* tag)
+        if: github.ref_type == 'tag'
+        shell: bash
+        run: |
+          TAG_VER="${GITHUB_REF_NAME#v}"
+          CODE_VER="$(sed -n 's/^[[:space:]]*Version = "\([^"]*\)".*/\1/p' pkg/version/version.go)"
+          if [[ "$TAG_VER" != "$CODE_VER" ]]; then
+            echo "Tag version ($TAG_VER) does not match pkg/version/version.go ($CODE_VER)"
+            exit 1
+          fi
+          if ! grep -q "^## \[$TAG_VER\]" CHANGELOG.md; then
+            echo "Version $TAG_VER is missing from CHANGELOG.md"
+            exit 1
+          fi
+
       - name: Build Binary
         shell: bash
         run: |
           LDFLAGS="-X uvm/pkg/version.GitCommit=${GITHUB_SHA} -X uvm/pkg/version.BuildDate=$(date -u +%Y-%m-%dT%H:%M:%SZ)"
-          if [[ "$GITHUB_REF_TYPE" == "tag" ]]; then
-            LDFLAGS="-X uvm/pkg/version.Version=${GITHUB_REF_NAME#v} ${LDFLAGS}"
-          fi
           go build -v -ldflags "${LDFLAGS}" ./cmd/uvm
+
+  lint:
+    name: Lint
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7 # TODO(pin-sha)
+
+      - name: Set up Go
+        uses: actions/setup-go@v7 # TODO(pin-sha)
+        with:
+          go-version: "1.27"
+
+      - name: Run golangci-lint
+        uses: golangci/golangci-lint-action@v9 # TODO(pin-sha)
+        with:
+          version: latest

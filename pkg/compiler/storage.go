@@ -7,10 +7,6 @@ import (
 	"uvm/pkg/config"
 )
 
-func escapeQEMUParam(val string) string {
-	return strings.ReplaceAll(val, ",", ",,")
-}
-
 func compileStorage(cfg *config.VMConfig, runtimeShareDir string) ([]string, error) {
 	var args []string
 

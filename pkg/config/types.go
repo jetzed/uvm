@@ -1,11 +1,14 @@
 package config
 
+// SchemaVersion defines the current vm.yaml declarative schema contract version.
+const SchemaVersion = "2"
+
 // VMConfig defines the complete declarative configuration of a virtual machine instance.
 type VMConfig struct {
 	Version      string            `yaml:"version"`
 	Name         string            `yaml:"name"`
 	ProcessName  string            `yaml:"process_name,omitempty"` // Optional OS process identifier (passed to -name ...,process=)
-	OS           string            `yaml:"os"`
+	OS           string            `yaml:"os,omitempty"`           // Informational label only; never drives engine defaults
 	Machine      MachineConfig     `yaml:"machine"`
 	Runtime      RuntimeConfig     `yaml:"runtime"`
 	Hardware     HardwareConfig    `yaml:"hardware"`
@@ -23,8 +26,8 @@ type VMConfig struct {
 // MachineConfig defines platform chipset, RTC, and ACPI/boot policies.
 type MachineConfig struct {
 	Arch         string `yaml:"arch,omitempty"`          // Target QEMU system architecture (default: "x86_64")
-	Chipset      string `yaml:"chipset,omitempty"`       // Machine board chipset (default: "q35")
-	RTCBase      string `yaml:"rtc_base,omitempty"`      // "utc" | "localtime" (auto-derived from OS when empty)
+	Chipset      string `yaml:"chipset,omitempty"`       // Machine board chipset (default: "q35", "virt" on aarch64)
+	RTCBase      string `yaml:"rtc_base,omitempty"`      // "utc" (default) | "localtime"
 	BootMenu     *bool  `yaml:"boot_menu,omitempty"`     // Enable firmware boot selection menu (default: true)
 	NoReboot     *bool  `yaml:"no_reboot,omitempty"`     // Exit emulator instead of rebooting guest (default: true)
 	DisableSleep *bool  `yaml:"disable_sleep,omitempty"` // Disable ACPI S3/S4 sleep on q35 (default: true for q35)
@@ -37,10 +40,10 @@ type QMPConfig struct {
 	Socket string `yaml:"socket,omitempty"` // Optional UNIX socket path (overrides host/port)
 }
 
-// RuntimeConfig specifies the emulator flavor, version, or binary path.
+// RuntimeConfig specifies the emulator repository reference, release tag, or explicit binary override.
 type RuntimeConfig struct {
-	Flavor     string `yaml:"flavor"`               // e.g. "winq-emu", "qemu", "system"
-	Version    string `yaml:"version,omitempty"`    // e.g. "alpha10", "default"
+	Flavor     string `yaml:"flavor,omitempty"`     // Explicit GitHub repo reference "owner/repo"
+	Version    string `yaml:"version,omitempty"`    // Release tag (or "latest")
 	Executable string `yaml:"executable,omitempty"` // Optional explicit executable override
 }
 
@@ -60,7 +63,7 @@ type CPUConfig struct {
 
 // MemoryConfig defines guest RAM and dynamic ballooning options.
 type MemoryConfig struct {
-	Size              string `yaml:"size"` // e.g. "8G", "12G"
+	Size              string `yaml:"size"` // e.g. "4G", "8G"
 	Balloon           bool   `yaml:"balloon"`
 	FreePageReporting bool   `yaml:"free_page_reporting"`
 }
@@ -77,7 +80,7 @@ type AccelConfig struct {
 type GraphicsConfig struct {
 	Mode       string `yaml:"mode"`                  // "venus-3d", "virgl-3d", "virtio-2d", "vga", "headless"
 	HostMemory string `yaml:"host_memory,omitempty"` // Memory blob allocation (e.g. "4G", "6G")
-	Display    string `yaml:"display,omitempty"`     // "sdl", "gtk", "vnc", "none"
+	Display    string `yaml:"display,omitempty"`     // "sdl", "gtk", "cocoa", "vnc", "none"
 	GL         *bool  `yaml:"gl,omitempty"`          // OpenGL / Vulkan display backend flag (auto true for 3D modes)
 }
 
@@ -90,9 +93,9 @@ type StorageConfig struct {
 // DiskConfig specifies an individual virtual hard drive.
 type DiskConfig struct {
 	Path      string `yaml:"path"`
-	Size      string `yaml:"size,omitempty"`      // e.g. "60G"
-	Format    string `yaml:"format,omitempty"`    // "raw", "qcow2", "vhdx", "vmdk"
-	Interface string `yaml:"interface,omitempty"` // "virtio" (default), "nvme", "scsi", "ide"
+	Size      string `yaml:"size,omitempty"`      // e.g. "40G"
+	Format    string `yaml:"format,omitempty"`    // "raw", "qcow2", "vhdx", "vpc", "vmdk"
+	Interface string `yaml:"interface,omitempty"` // "virtio" (default), "nvme", "scsi", "ide", "sd"
 	Cache     string `yaml:"cache,omitempty"`     // "writeback", "none", "writethrough", "unsafe"
 	AIO       string `yaml:"aio,omitempty"`       // "threads", "native"
 	Discard   string `yaml:"discard,omitempty"`   // "unmap" (default), "ignore", "none"
@@ -107,8 +110,8 @@ type FirmwareConfig struct {
 
 // NetworkConfig defines guest networking, NAT, bridge, and port mappings.
 type NetworkConfig struct {
-	Mode         string       `yaml:"mode"`                    // "nat-portfwd", "nat", "isolated", "tap", "hyperv-switch", "none"
-	Model        string       `yaml:"model,omitempty"`         // NIC model (default: "virtio-net-pci", e.g. "e1000")
+	Mode         string       `yaml:"mode"`            // "nat-portfwd", "nat", "isolated", "tap", "hyperv-switch", "none"
+	Model        string       `yaml:"model,omitempty"` // NIC model (default: "virtio-net-pci", e.g. "e1000e")
 	Ports        []PortConfig `yaml:"ports,omitempty"`
 	TapInterface string       `yaml:"tap_interface,omitempty"`
 	HyperVSwitch string       `yaml:"hyperv_switch,omitempty"`
@@ -118,7 +121,7 @@ type NetworkConfig struct {
 type PortConfig struct {
 	Host     int    `yaml:"host"`
 	Guest    int    `yaml:"guest"`
-	Protocol string `yaml:"protocol"` // "tcp", "udp"
+	Protocol string `yaml:"protocol,omitempty"` // "tcp" (default), "udp"
 }
 
 // PeripheralsConfig specifies audio, input devices, and shared folders.
@@ -127,8 +130,8 @@ type PeripheralsConfig struct {
 	AudioBackend string             `yaml:"audio_backend,omitempty"` // "sdl" (default), "pa", "pipewire", "coreaudio", "dsound"
 	AudioRate    int                `yaml:"audio_rate,omitempty"`    // Sample rate in Hz (default: 48000)
 	EnableMic    bool               `yaml:"enable_mic,omitempty"`
-	Pointer      string             `yaml:"pointer,omitempty"`       // "tablet-pinch", "tablet", "ps2", "none"
-	Keyboard     string             `yaml:"keyboard,omitempty"`      // "virtio", "usb", "ps2", "none"
+	Pointer      string             `yaml:"pointer,omitempty"`  // "tablet-pinch", "tablet", "ps2", "none"
+	Keyboard     string             `yaml:"keyboard,omitempty"` // "virtio", "usb", "ps2", "none"
 	SharedFolder SharedFolderConfig `yaml:"shared_folder,omitempty"`
 	Webcam       WebcamConfig       `yaml:"webcam,omitempty"`
 	RNG          bool               `yaml:"rng"`

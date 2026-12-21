@@ -14,7 +14,6 @@ func TestRunDiagnosticsHypervisors(t *testing.T) {
 		Machines: filepath.Join(t.TempDir(), "machines"),
 		Runtimes: filepath.Join(t.TempDir(), "runtimes"),
 	}
-	missingLookPath := func(string) (string, error) { return "", errors.New("not found") }
 
 	cases := []struct {
 		name       string
@@ -29,7 +28,6 @@ func TestRunDiagnosticsHypervisors(t *testing.T) {
 				goos:      "windows",
 				paths:     basePaths,
 				probeWHPX: func() (bool, bool) { return true, true },
-				lookPath:  missingLookPath,
 			},
 			wantComp:   "Hypervisor (WHPX)",
 			wantStatus: "OK",
@@ -41,7 +39,6 @@ func TestRunDiagnosticsHypervisors(t *testing.T) {
 				goos:      "windows",
 				paths:     basePaths,
 				probeWHPX: func() (bool, bool) { return false, true },
-				lookPath:  missingLookPath,
 			},
 			wantComp:   "Hypervisor (WHPX)",
 			wantStatus: "WARN",
@@ -54,7 +51,6 @@ func TestRunDiagnosticsHypervisors(t *testing.T) {
 				paths:        basePaths,
 				probeWHPX:    func() (bool, bool) { return false, false },
 				queryWinFeat: func() (string, error) { return "Enabled", nil },
-				lookPath:     missingLookPath,
 			},
 			wantComp:   "Hypervisor (WHPX)",
 			wantStatus: "OK",
@@ -66,7 +62,6 @@ func TestRunDiagnosticsHypervisors(t *testing.T) {
 				goos:     "linux",
 				paths:    basePaths,
 				checkKVM: func() error { return nil },
-				lookPath: missingLookPath,
 			},
 			wantComp:   "Hypervisor (KVM)",
 			wantStatus: "OK",
@@ -78,7 +73,6 @@ func TestRunDiagnosticsHypervisors(t *testing.T) {
 				goos:     "linux",
 				paths:    basePaths,
 				checkKVM: func() error { return errors.New("permission denied") },
-				lookPath: missingLookPath,
 			},
 			wantComp:   "Hypervisor (KVM)",
 			wantStatus: "FAIL",
@@ -90,7 +84,6 @@ func TestRunDiagnosticsHypervisors(t *testing.T) {
 				goos:          "darwin",
 				paths:         basePaths,
 				queryDarwinHV: func() (string, error) { return "1", nil },
-				lookPath:      missingLookPath,
 			},
 			wantComp:   "Hypervisor (HVF)",
 			wantStatus: "OK",
@@ -99,9 +92,8 @@ func TestRunDiagnosticsHypervisors(t *testing.T) {
 		{
 			name: "unknown OS WARN",
 			deps: doctorDeps{
-				goos:     "freebsd",
-				paths:    basePaths,
-				lookPath: missingLookPath,
+				goos:  "freebsd",
+				paths: basePaths,
 			},
 			wantComp:   "Hypervisor",
 			wantStatus: "WARN",
@@ -123,9 +115,34 @@ func TestRunDiagnosticsHypervisors(t *testing.T) {
 	}
 }
 
-func TestRunDiagnosticsQEMUStoreAndPath(t *testing.T) {
+func TestRunDiagnosticsStrictRepoScopedStore(t *testing.T) {
 	runtimesRoot := t.TempDir()
-	rtBin := filepath.Join(runtimesRoot, "winq-emu-alpha10", "bin")
+
+	// Legacy flat directory must NOT be detected.
+	flatBin := filepath.Join(runtimesRoot, "winq-emu-alpha10", "bin")
+	if err := os.MkdirAll(flatBin, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(flatBin, "qemu-system-x86_64.exe"), []byte("exe"), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	emptyResults := runDiagnosticsWithDeps(doctorDeps{
+		goos: "windows",
+		paths: config.PathsConfig{
+			Machines: filepath.Join(t.TempDir(), "machines"),
+			Runtimes: runtimesRoot,
+		},
+		probeWHPX: func() (bool, bool) { return true, true },
+	})
+	for _, r := range emptyResults {
+		if r.Component == "QEMU Emulator" && r.Status != "WARN" {
+			t.Errorf("expected flat legacy folder to be ignored, got %+v", r)
+		}
+	}
+
+	// Proper 3-level <owner>/<repo>/<version> layout IS detected.
+	rtBin := filepath.Join(runtimesRoot, "cmspam", "winq-emu", "alpha10", "bin")
 	if err := os.MkdirAll(rtBin, 0755); err != nil {
 		t.Fatal(err)
 	}
@@ -143,7 +160,6 @@ func TestRunDiagnosticsQEMUStoreAndPath(t *testing.T) {
 			Runtimes: runtimesRoot,
 		},
 		probeWHPX: func() (bool, bool) { return true, true },
-		lookPath:  func(string) (string, error) { return "", errors.New("unused") },
 	})
 
 	byComp := make(map[string]CheckResult, len(results))
@@ -151,37 +167,10 @@ func TestRunDiagnosticsQEMUStoreAndPath(t *testing.T) {
 		byComp[r.Component] = r
 	}
 
-	if emu := byComp["QEMU Emulator"]; emu.Status != "OK" || !strings.Contains(emu.Details, "winq-emu-alpha10") {
+	if emu := byComp["QEMU Emulator"]; emu.Status != "OK" || !strings.Contains(emu.Details, "cmspam/winq-emu@alpha10") {
 		t.Errorf("unexpected QEMU Emulator check: %+v", emu)
 	}
 	if img := byComp["Disk Tool (qemu-img)"]; img.Status != "OK" || !strings.Contains(img.Details, "qemu-img.exe") {
 		t.Errorf("unexpected Disk Tool check: %+v", img)
-	}
-
-	// Verify PATH fallback on Linux when runtimes store is empty
-	emptyRuntimes := t.TempDir()
-	pathResults := runDiagnosticsWithDeps(doctorDeps{
-		goos: "linux",
-		paths: config.PathsConfig{
-			Machines: filepath.Join(t.TempDir(), "machines"),
-			Runtimes: emptyRuntimes,
-		},
-		checkKVM: func() error { return nil },
-		lookPath: func(name string) (string, error) {
-			if name == "qemu-system-x86_64" || name == "qemu-img" {
-				return "/usr/bin/" + name, nil
-			}
-			return "", errors.New("not found")
-		},
-	})
-	byComp = make(map[string]CheckResult, len(pathResults))
-	for _, r := range pathResults {
-		byComp[r.Component] = r
-	}
-	if emu := byComp["QEMU Emulator"]; emu.Status != "OK" || !strings.Contains(emu.Details, "/usr/bin/qemu-system-x86_64") {
-		t.Errorf("expected system PATH QEMU fallback, got %+v", emu)
-	}
-	if img := byComp["Disk Tool (qemu-img)"]; img.Status != "OK" || img.Details != "/usr/bin/qemu-img" {
-		t.Errorf("expected system PATH qemu-img fallback, got %+v", img)
 	}
 }

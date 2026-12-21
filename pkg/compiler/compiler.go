@@ -7,18 +7,26 @@ import (
 	"uvm/pkg/config"
 )
 
+func escapeQEMUParam(val string) string {
+	return strings.ReplaceAll(val, ",", ",,")
+}
+
 // Compile transforms a validated VMConfig into a verified slice of QEMU command-line arguments.
 func Compile(cfg *config.VMConfig, runtimeShareDir string, qmpSocket string) ([]string, error) {
 	var args []string
 
-	// 1. Identity & Base Chipset (All driven by config with documented defaults)
-	nameFlag := cfg.Name
+	// 1. Identity & Base Chipset (all driven by config with neutral defaults)
+	nameFlag := escapeQEMUParam(cfg.Name)
 	if cfg.ProcessName != "" {
-		nameFlag = fmt.Sprintf("%s,process=%s", cfg.Name, cfg.ProcessName)
+		nameFlag = fmt.Sprintf("%s,process=%s", escapeQEMUParam(cfg.Name), escapeQEMUParam(cfg.ProcessName))
 	}
 	chipset := cfg.Machine.Chipset
 	if chipset == "" {
-		chipset = "q35"
+		if cfg.Machine.Arch == "aarch64" {
+			chipset = "virt"
+		} else {
+			chipset = "q35"
+		}
 	}
 
 	cores := cfg.Hardware.CPU.Cores
@@ -69,14 +77,10 @@ func Compile(cfg *config.VMConfig, runtimeShareDir string, qmpSocket string) ([]
 		)
 	}
 
-	// RTC Clock Base
+	// RTC Clock Base (neutral default: utc; override explicitly via machine.rtc_base)
 	rtcBase := cfg.Machine.RTCBase
 	if rtcBase == "" {
-		if cfg.OS == "windows" {
-			rtcBase = "localtime"
-		} else {
-			rtcBase = "utc"
-		}
+		rtcBase = "utc"
 	}
 	args = append(args, "-rtc", "base="+rtcBase)
 
@@ -101,11 +105,11 @@ func Compile(cfg *config.VMConfig, runtimeShareDir string, qmpSocket string) ([]
 			}
 			args = append(args, "-qmp", fmt.Sprintf("tcp:%s:%s,server,nowait", host, qmpEndpoint))
 		} else if strings.HasPrefix(qmpEndpoint, "tcp:") || strings.HasPrefix(qmpEndpoint, "unix:") {
-			args = append(args, "-qmp", fmt.Sprintf("%s,server,nowait", qmpEndpoint))
+			args = append(args, "-qmp", fmt.Sprintf("%s,server,nowait", escapeQEMUParam(qmpEndpoint)))
 		} else if strings.Contains(qmpEndpoint, ":") && !strings.ContainsAny(qmpEndpoint, `/\`) {
-			args = append(args, "-qmp", fmt.Sprintf("tcp:%s,server,nowait", qmpEndpoint))
+			args = append(args, "-qmp", fmt.Sprintf("tcp:%s,server,nowait", escapeQEMUParam(qmpEndpoint)))
 		} else {
-			args = append(args, "-qmp", fmt.Sprintf("unix:%s,server,nowait", qmpEndpoint))
+			args = append(args, "-qmp", fmt.Sprintf("unix:%s,server,nowait", escapeQEMUParam(qmpEndpoint)))
 		}
 	}
 
@@ -151,7 +155,7 @@ func Compile(cfg *config.VMConfig, runtimeShareDir string, qmpSocket string) ([]
 	}
 	args = append(args, periphArgs...)
 
-	// 8. Custom Extra Arguments (Uncapped Extensibility)
+	// 8. Custom Extra Arguments (uncapped extensibility)
 	if len(cfg.ExtraArgs) > 0 {
 		args = append(args, cfg.ExtraArgs...)
 	}

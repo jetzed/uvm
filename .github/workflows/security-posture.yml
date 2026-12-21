@@ -1,0 +1,33 @@
+name: Security Posture
+
+on:
+  schedule:
+    - cron: "17 6 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: security-posture
+  cancel-in-progress: false
+
+jobs:
+  vuln-and-drift:
+    name: Vulnerability & Module Check
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v7 # TODO(pin-sha)
+
+      - name: Set up Go
+        uses: actions/setup-go@v7 # TODO(pin-sha)
+        with:
+          go-version: "1.27"
+
+      - name: Verify Modules
+        run: go mod verify
+
+      - name: Run govulncheck
+        run: go run golang.org/x/vuln/cmd/govulncheck@latest ./...

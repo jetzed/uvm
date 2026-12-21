@@ -9,10 +9,14 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-func TestLoadVMConfig(t *testing.T) {
+func TestLoadVMConfigSchemaV2(t *testing.T) {
 	yamlContent := `
-name: "test-arch"
-os: "linux"
+version: "2"
+name: "test-vm"
+os: "windows"
+runtime:
+  flavor: "cmspam/winq-emu"
+  version: "alpha10"
 hardware:
   cpu:
     cores: 4
@@ -22,7 +26,7 @@ graphics:
   mode: "venus-3d"
 storage:
   disks:
-    - path: "arch.raw"
+    - path: "disk.raw"
       size: "60G"
 network:
   mode: "nat-portfwd"
@@ -41,23 +45,24 @@ network:
 		t.Fatalf("LoadVMConfig failed: %v", err)
 	}
 
-	if cfg.Name != "test-arch" {
-		t.Errorf("expected name 'test-arch', got '%s'", cfg.Name)
+	if cfg.Version != SchemaVersion {
+		t.Errorf("expected version %q, got %q", SchemaVersion, cfg.Version)
 	}
-	if cfg.Hardware.CPU.Cores != 4 {
-		t.Errorf("expected 4 cores, got %d", cfg.Hardware.CPU.Cores)
+	// Neutral OS-agnostic defaults must NOT branch on cfg.OS ("windows").
+	if cfg.Machine.RTCBase != "utc" {
+		t.Errorf("expected neutral default rtc_base 'utc', got %q", cfg.Machine.RTCBase)
 	}
-	if cfg.Hardware.Memory.Size != "12G" {
-		t.Errorf("expected memory '12G', got '%s'", cfg.Hardware.Memory.Size)
+	if cfg.Acceleration.Mode != "tcg" {
+		t.Errorf("expected neutral default accel 'tcg', got %q", cfg.Acceleration.Mode)
 	}
-	if cfg.Acceleration.Mode != "raw-native" {
-		t.Errorf("expected default accel 'raw-native' for Linux, got '%s'", cfg.Acceleration.Mode)
+	if cfg.Peripherals.Audio != "none" {
+		t.Errorf("expected neutral default audio 'none', got %q", cfg.Peripherals.Audio)
 	}
 	if len(cfg.Storage.Disks) != 1 || cfg.Storage.Disks[0].Format != "raw" {
-		t.Errorf("expected disk format 'raw', got '%s'", cfg.Storage.Disks[0].Format)
+		t.Errorf("expected disk format 'raw', got %+v", cfg.Storage.Disks)
 	}
 	if len(cfg.Network.Ports) != 1 || cfg.Network.Ports[0].Host != 2223 {
-		t.Errorf("expected port forward 2223, got %d", cfg.Network.Ports[0].Host)
+		t.Errorf("expected port forward 2223, got %+v", cfg.Network.Ports)
 	}
 }
 
@@ -66,21 +71,48 @@ func TestValidationErrors(t *testing.T) {
 		name string
 		yaml string
 	}{
-		{"empty name", `name: ""`},
-		{"invalid chars in name", `name: "my vm with spaces"`},
-		{"path traversal in name", `name: "../bad"`},
-		{"invalid accel mode", "name: \"valid\"\nacceleration:\n  mode: \"non-existent\"\n"},
+		{"legacy schema v1 rejected", "version: \"1\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\n"},
+		{"empty name", "version: \"2\"\nname: \"\"\nruntime:\n  flavor: \"owner/repo\"\n"},
+		{"invalid chars in name", "version: \"2\"\nname: \"my vm with spaces\"\nruntime:\n  flavor: \"owner/repo\"\n"},
+		{"path traversal in name", "version: \"2\"\nname: \"../bad\"\nruntime:\n  flavor: \"owner/repo\"\n"},
+		{"missing runtime flavor and executable", "version: \"2\"\nname: \"valid\"\n"},
+		{"legacy flat runtime flavor rejected", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"winq-emu\"\n"},
+		{"path traversal in runtime owner", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"../repo\"\n"},
+		{"path traversal in runtime version", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\n  version: \"../../evil\"\n"},
+		{"invalid memory size", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\nhardware:\n  memory:\n    size: \"0G\"\n"},
+		{"invalid accel mode", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\nacceleration:\n  mode: \"non-existent\"\n"},
+		{"invalid display backend", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\ngraphics:\n  display: \"x11\"\n"},
+		{"invalid firmware type", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\nfirmware:\n  type: \"coreboot\"\n"},
+		{"invalid disk format", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\nstorage:\n  disks:\n    - path: \"a.qcow2\"\n      format: \"iso\"\n"},
+		{"invalid disk size", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\nstorage:\n  disks:\n    - path: \"a.qcow2\"\n      size: \"big\"\n"},
+		{"invalid port range", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\nnetwork:\n  ports:\n    - host: 70000\n      guest: 22\n"},
+		{"invalid port protocol", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\nnetwork:\n  ports:\n    - host: 2222\n      guest: 22\n      protocol: \"icmp\"\n"},
+		{"invalid audio mode", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\nperipherals:\n  audio: \"oss\"\n"},
+		{"invalid pointer mode", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\nperipherals:\n  pointer: \"touchpad\"\n"},
+		{"invalid keyboard mode", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\nperipherals:\n  keyboard: \"bt\"\n"},
 	}
 
 	for _, tc := range testCases {
-		tmpDir := t.TempDir()
-		confPath := filepath.Join(tmpDir, "vm.yaml")
-		if err := os.WriteFile(confPath, []byte(tc.yaml), 0644); err != nil {
-			t.Fatalf("failed to write test yaml: %v", err)
-		}
-		_, err := LoadVMConfig(confPath)
-		if err == nil {
-			t.Errorf("expected validation error for case '%s', got nil", tc.name)
+		t.Run(tc.name, func(t *testing.T) {
+			confPath := filepath.Join(t.TempDir(), "vm.yaml")
+			if err := os.WriteFile(confPath, []byte(tc.yaml), 0644); err != nil {
+				t.Fatalf("failed to write test yaml: %v", err)
+			}
+			if _, err := LoadVMConfig(confPath); err == nil {
+				t.Errorf("expected validation error for %q, got nil", tc.name)
+			}
+		})
+	}
+}
+
+func TestParseRepoFlavor(t *testing.T) {
+	owner, repo, err := ParseRepoFlavor("https://github.com/cmspam/winq-emu.git")
+	if err != nil || owner != "cmspam" || repo != "winq-emu" {
+		t.Fatalf("unexpected ParseRepoFlavor result: (%q, %q, %v)", owner, repo, err)
+	}
+	for _, bad := range []string{"", "winq-emu", "a/b/c", "../b", "a/..", "a/b?x=1", "a/."} {
+		if _, _, err := ParseRepoFlavor(bad); err == nil {
+			t.Errorf("expected ParseRepoFlavor(%q) to fail", bad)
 		}
 	}
 }
@@ -88,24 +120,24 @@ func TestValidationErrors(t *testing.T) {
 func TestCompactYAMLSerializationOmitsEmptyOptionalFields(t *testing.T) {
 	glFalse := false
 	cfg := &VMConfig{
-		Version: "1",
-		Name:    "compact-win",
-		OS:      "windows",
-		Machine: MachineConfig{Arch: "x86_64", Chipset: "q35", RTCBase: "localtime"},
-		Runtime: RuntimeConfig{Flavor: "winq-emu", Version: "alpha10"},
+		Version: SchemaVersion,
+		Name:    "compact-vm",
+		OS:      "other",
+		Machine: MachineConfig{Arch: "x86_64", Chipset: "q35", RTCBase: "utc"},
+		Runtime: RuntimeConfig{Flavor: "cmspam/winq-emu", Version: "latest"},
 		Hardware: HardwareConfig{
 			CPU:    CPUConfig{Cores: 2, Model: "host"},
-			Memory: MemoryConfig{Size: "4G", Balloon: true, FreePageReporting: true},
+			Memory: MemoryConfig{Size: "4G"},
 		},
-		Acceleration: AccelConfig{Mode: "hyperv-safe", Backend: "whpx"},
+		Acceleration: AccelConfig{Mode: "tcg", Backend: "auto"},
 		Graphics:     GraphicsConfig{Mode: "vga", Display: "sdl", GL: &glFalse},
 		Storage: StorageConfig{
-			Disks: []DiskConfig{{Path: "disk.qcow2", Size: "64G", Format: "qcow2", Interface: "nvme"}},
+			Disks: []DiskConfig{{Path: "disk.qcow2", Size: "40G", Format: "qcow2", Interface: "virtio"}},
 		},
 		Firmware: FirmwareConfig{Type: "uefi", Vars: "edk2-i386-vars.fd"},
-		Network:  NetworkConfig{Mode: "nat-portfwd", Model: "e1000e"},
+		Network:  NetworkConfig{Mode: "nat", Model: "virtio-net-pci"},
 		Peripherals: PeripheralsConfig{
-			Audio: "intel-hda", Pointer: "tablet", Keyboard: "usb", RNG: true,
+			Audio: "none", Pointer: "tablet", Keyboard: "usb", RNG: true,
 		},
 		QMP: QMPConfig{Host: "127.0.0.1", Port: 44001},
 	}

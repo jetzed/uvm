@@ -5,10 +5,10 @@ import (
 	"math/rand"
 	"net"
 	"os"
-	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
+	"strings"
 	"time"
 	"uvm/pkg/config"
 )
@@ -31,24 +31,69 @@ type Environment struct {
 	BinDir   string
 }
 
-// ResolveEnvironment locates the emulator binaries according to configuration.
-func ResolveEnvironment(cfg *config.VMConfig) (*Environment, error) {
-	// 1. Explicit override if provided
-	if cfg.Runtime.Executable != "" {
-		if _, err := os.Stat(cfg.Runtime.Executable); err == nil {
-			return buildEnvFromBinary(cfg.Runtime.Executable), nil
-		}
+// ParseRepoFlavor extracts and validates (owner, repo) from a GitHub runtime identifier
+// such as "owner/repo", "github.com/owner/repo", or "https://github.com/owner/repo(.git)".
+func ParseRepoFlavor(flavor string) (string, string, error) {
+	return config.ParseRepoFlavor(flavor)
+}
+
+// ResolveRuntimeDir returns the strict isolated path <runtimes>/<owner>/<repo>/<version>
+// and verifies it stays contained within runtimesBase.
+func ResolveRuntimeDir(runtimesBase, flavor, version string) (string, error) {
+	owner, repo, err := config.ParseRepoFlavor(flavor)
+	if err != nil {
+		return "", err
+	}
+	ver := strings.TrimSpace(version)
+	if ver == "" {
+		ver = "latest"
+	}
+	if err := config.ValidatePathSegment("version", ver); err != nil {
+		return "", err
 	}
 
-	// 2. User-isolated runtime store (%LOCALAPPDATA%\uvm\runtimes\<flavor>-<version>)
+	baseAbs, err := filepath.Abs(runtimesBase)
+	if err != nil {
+		return "", fmt.Errorf("invalid runtimes base path %q: %w", runtimesBase, err)
+	}
+	targetAbs := filepath.Join(baseAbs, owner, repo, ver)
+	rel, err := filepath.Rel(baseAbs, targetAbs)
+	if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+		return "", fmt.Errorf("resolved runtime path %q escapes runtimes store %q", targetAbs, baseAbs)
+	}
+	return filepath.Join(runtimesBase, owner, repo, ver), nil
+}
+
+// ResolveEnvironment locates emulator binaries strictly via explicit runtime.executable
+// or the isolated <runtimes>/<owner>/<repo>/<version> store (no PATH or flat-folder fallback).
+func ResolveEnvironment(cfg *config.VMConfig) (*Environment, error) {
+	return resolveEnvironmentIn(cfg, config.GetStandardPaths().Runtimes)
+}
+
+func resolveEnvironmentIn(cfg *config.VMConfig, runtimesBase string) (*Environment, error) {
+	// 1. Explicit executable override if provided
+	if cfg.Runtime.Executable != "" {
+		fi, err := os.Stat(cfg.Runtime.Executable)
+		if err != nil {
+			return nil, fmt.Errorf("configured runtime.executable %q not found: %w", cfg.Runtime.Executable, err)
+		}
+		if fi.IsDir() {
+			return nil, fmt.Errorf("configured runtime.executable %q is a directory", cfg.Runtime.Executable)
+		}
+		return buildEnvFromBinary(cfg.Runtime.Executable), nil
+	}
+
+	// 2. Strict repo-scoped isolated runtime store (<runtimes>/<owner>/<repo>/<version>)
 	arch := cfg.Machine.Arch
 	if arch == "" {
 		arch = "x86_64"
 	}
 	qemuBin := "qemu-system-" + arch
 
-	paths := config.GetStandardPaths()
-	runtimeDir := filepath.Join(paths.Runtimes, fmt.Sprintf("%s-%s", cfg.Runtime.Flavor, cfg.Runtime.Version))
+	runtimeDir, err := ResolveRuntimeDir(runtimesBase, cfg.Runtime.Flavor, cfg.Runtime.Version)
+	if err != nil {
+		return nil, err
+	}
 
 	candidates := []string{
 		filepath.Join(runtimeDir, "bin", qemuBin+".exe"),
@@ -63,17 +108,7 @@ func ResolveEnvironment(cfg *config.VMConfig) (*Environment, error) {
 		}
 	}
 
-	// 3. Fallback to system PATH
-	sysBinary := qemuBin
-	if runtime.GOOS == "windows" {
-		sysBinary = qemuBin + ".exe"
-	}
-
-	if sysPath, err := exec.LookPath(sysBinary); err == nil {
-		return buildEnvFromBinary(sysPath), nil
-	}
-
-	return nil, fmt.Errorf("emulator runtime not found for %s-%s in %s nor in system PATH",
+	return nil, fmt.Errorf("emulator runtime not found for %s@%s at %s",
 		cfg.Runtime.Flavor, cfg.Runtime.Version, runtimeDir)
 }
 
@@ -83,9 +118,9 @@ func buildEnvFromBinary(binPath string) *Environment {
 
 	exeW := binPath
 	if runtime.GOOS == "windows" {
-		if len(exeName) > 4 && exeName[len(exeName)-4:] == ".exe" {
+		if len(exeName) > 4 && strings.EqualFold(exeName[len(exeName)-4:], ".exe") {
 			candW := filepath.Join(binDir, exeName[:len(exeName)-4]+"w.exe")
-			if _, err := os.Stat(candW); err == nil {
+			if fi, err := os.Stat(candW); err == nil && !fi.IsDir() {
 				exeW = candW
 			}
 		}
@@ -96,12 +131,8 @@ func buildEnvFromBinary(binPath string) *Environment {
 		imgName = "qemu-img.exe"
 	}
 	qemuImg := filepath.Join(binDir, imgName)
-	if _, err := os.Stat(qemuImg); err != nil {
-		if p, err := exec.LookPath(imgName); err == nil {
-			qemuImg = p
-		} else {
-			qemuImg = ""
-		}
+	if fi, err := os.Stat(qemuImg); err != nil || fi.IsDir() {
+		qemuImg = ""
 	}
 
 	// Share directory for UEFI EDK2 firmware

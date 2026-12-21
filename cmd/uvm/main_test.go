@@ -1,7 +1,7 @@
 package main
 
 import (
-	"bytes"
+	"os"
 	"path/filepath"
 	"reflect"
 	"strings"
@@ -38,8 +38,9 @@ func TestSeparatePositionalAndFlags(t *testing.T) {
 
 func TestResolveBinInstallDir(t *testing.T) {
 	winDir := resolveBinInstallDir("windows")
-	if filepath.Base(winDir) != "bin" {
-		t.Errorf("expected windows bin dir ending with bin, got %s", winDir)
+	wantSuffix := filepath.Join("Programs", "uvm")
+	if !strings.HasSuffix(winDir, wantSuffix) {
+		t.Errorf("expected windows install dir ending with %q (FOLDERID_UserProgramFiles), got %q", wantSuffix, winDir)
 	}
 	linuxDir := resolveBinInstallDir("linux")
 	if filepath.Base(linuxDir) != "bin" {
@@ -49,24 +50,29 @@ func TestResolveBinInstallDir(t *testing.T) {
 
 func TestParseCreateArgs(t *testing.T) {
 	opts, err := parseCreateArgs([]string{
-		"--os", "windows",
-		"win11-dev",
+		"--runtime", "cmspam/winq-emu",
+		"--runtime-version", "v1.0.0",
+		"dev-box",
 		"-f",
 	})
 	if err != nil {
 		t.Fatalf("parseCreateArgs failed: %v", err)
 	}
-
-	if opts.Name != "win11-dev" || opts.Profile != "windows" || !opts.Force {
+	if opts.Name != "dev-box" || opts.RuntimeFlavor != "cmspam/winq-emu" || opts.RuntimeVersion != "v1.0.0" || !opts.Force {
 		t.Errorf("unexpected parsed options: %+v", opts)
 	}
 
+	// Missing machine name must fail (no opinionated interactive wizard).
+	if _, err := parseCreateArgs(nil); err == nil {
+		t.Errorf("expected error when machine name is omitted")
+	}
+
+	// Removed OS/hardware preset flags must be rejected.
 	for _, removed := range [][]string{
+		{"box", "--os", "windows"},
 		{"box", "--ram", "8G"},
 		{"box", "--cores", "4"},
-		{"box", "--disk-size", "80G"},
 		{"box", "--headless"},
-		{"box", "--qmp-port", "44120"},
 	} {
 		if _, err := parseCreateArgs(removed); err == nil {
 			t.Errorf("expected removed CLI flag %v to be rejected", removed)
@@ -74,30 +80,28 @@ func TestParseCreateArgs(t *testing.T) {
 	}
 }
 
-func TestRunCreateWizard(t *testing.T) {
-	var out bytes.Buffer
-	opts := createCLIOptions{}
-	input := strings.NewReader("win-lab\nwindows\n4\n8G\n80G\n\"C:\\ISO\\Win11.iso\"\nC:\\ISO\\virtio.iso\n")
+func TestListRegisteredMachinesSupportsYAMLandYML(t *testing.T) {
+	root := t.TempDir()
+	for name, file := range map[string]string{"vm-one": "vm.yaml", "vm-two": "vm.yml"} {
+		dir := filepath.Join(root, name)
+		if err := os.MkdirAll(dir, 0755); err != nil {
+			t.Fatal(err)
+		}
+		if err := os.WriteFile(filepath.Join(dir, file), []byte("version: \"2\"\n"), 0644); err != nil {
+			t.Fatal(err)
+		}
+	}
+	got := listRegisteredMachines(root)
+	if len(got) != 2 {
+		t.Fatalf("expected 2 machines (vm.yaml and vm.yml), got %+v", got)
+	}
+}
 
-	if err := runCreateWizard(&opts, input, &out); err != nil {
-		t.Fatalf("runCreateWizard failed: %v", err)
+func TestSameFilePath(t *testing.T) {
+	if !sameFilePath(`C:\Users\A\Programs\uvm\uvm.exe`, `c:\users\a\programs\uvm\uvm.exe`, "windows") {
+		t.Error("expected case-insensitive match on windows")
 	}
-
-	if opts.Name != "win-lab" || opts.Profile != "windows" || opts.Cores != 4 || opts.Memory != "8G" || opts.DiskSize != "80G" {
-		t.Errorf("unexpected wizard options: %+v", opts)
-	}
-	if opts.ISO != `C:\ISO\Win11.iso` || opts.VirtioISO != `C:\ISO\virtio.iso` {
-		t.Errorf("unexpected ISO paths: %q / %q", opts.ISO, opts.VirtioISO)
-	}
-
-	// Verify accepting safe defaults via blank Enters
-	out.Reset()
-	defOpts := createCLIOptions{}
-	defInput := strings.NewReader("\n\n\n\n\n\n")
-	if err := runCreateWizard(&defOpts, defInput, &out); err != nil {
-		t.Fatalf("default runCreateWizard failed: %v", err)
-	}
-	if defOpts.Name != "my-vm" || defOpts.Profile != "linux" || defOpts.Cores != 2 || defOpts.Memory != "4G" || defOpts.DiskSize != "40G" {
-		t.Errorf("unexpected default wizard options: %+v", defOpts)
+	if sameFilePath("/tmp/UVM", "/tmp/uvm", "linux") {
+		t.Error("expected case-sensitive mismatch on linux")
 	}
 }

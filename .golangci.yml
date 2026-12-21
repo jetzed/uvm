@@ -1,0 +1,29 @@
+version: "2"
+
+run:
+  timeout: 5m
+  tests: true
+  relative-path-mode: cfg
+
+linters:
+  default: standard
+  enable:
+    - gosec
+    - misspell
+    - revive
+  settings:
+    revive:
+      rules:
+        - name: exported
+          disabled: false
+    gosec:
+      excludes:
+        - G204 # Launching emulator and configured qemu-img/PowerShell with explicit args is core behavior
+        - G304 # Reading user-configured vm.yaml and log paths is core behavior
+
+formatters:
+  enable:
+    - gofmt
+
+issues:
+  max-same-issues: 50

@@ -57,10 +57,10 @@ func TestCompileLinuxVenus3D(t *testing.T) {
 			},
 		},
 		Peripherals: config.PeripheralsConfig{
-			Audio:     "virtio",
-			Pointer:   "tablet-pinch",
-			Keyboard:  "virtio",
-			RNG:       true,
+			Audio:    "virtio",
+			Pointer:  "tablet-pinch",
+			Keyboard: "virtio",
+			RNG:      true,
 		},
 		Logging: config.LoggingConfig{
 			Enabled:   true,
@@ -106,6 +106,9 @@ func TestCompileWindowsSafeHyperV(t *testing.T) {
 	cfg := &config.VMConfig{
 		Name: "win11-box",
 		OS:   "windows",
+		Machine: config.MachineConfig{
+			RTCBase: "localtime",
+		},
 		Hardware: config.HardwareConfig{
 			CPU: config.CPUConfig{
 				Cores:   4,
@@ -355,5 +358,41 @@ func TestCompileARM64FirmwareAndUSBOptical(t *testing.T) {
 	}
 	if count := strings.Count(cmdStr, "-device qemu-xhci,id=uvmcdxhci"); count != 1 {
 		t.Errorf("expected exactly 1 qemu-xhci controller, found %d", count)
+	}
+}
+
+func TestCompileNeutralRTCAndCommaEscaping(t *testing.T) {
+	cfg := &config.VMConfig{
+		Name:        "box,one",
+		ProcessName: "proc,one",
+		OS:          "windows", // Must NOT implicitly flip rtc_base to localtime
+		Hardware: config.HardwareConfig{
+			CPU:    config.CPUConfig{Cores: 2, Model: "host"},
+			Memory: config.MemoryConfig{Size: "4G"},
+		},
+		Acceleration: config.AccelConfig{Mode: "tcg"},
+		Graphics:     config.GraphicsConfig{Mode: "vga", Display: "none"},
+		Peripherals: config.PeripheralsConfig{
+			SharedFolder: config.SharedFolderConfig{
+				HostPath: "/tmp/a,b",
+				Tag:      "tag,1",
+			},
+		},
+	}
+
+	args, err := Compile(cfg, "", "")
+	if err != nil {
+		t.Fatalf("Compile failed: %v", err)
+	}
+	cmdStr := strings.Join(args, " ")
+	for _, want := range []string{
+		"-name box,,one,process=proc,,one",
+		"-rtc base=utc",
+		"path=/tmp/a,,b",
+		"mount_tag=tag,,1",
+	} {
+		if !strings.Contains(cmdStr, want) {
+			t.Errorf("expected [%s] in compiled command:\n%s", want, cmdStr)
+		}
 	}
 }

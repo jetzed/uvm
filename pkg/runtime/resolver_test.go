@@ -4,12 +4,12 @@ import (
 	"net"
 	"os"
 	"path/filepath"
+	goruntime "runtime"
 	"testing"
 	"uvm/pkg/config"
 )
 
 func TestAllocateFreePortInRangeAndCollectUsed(t *testing.T) {
-	// Bind one port to verify allocator skips active host sockets
 	occupiedLn, err := net.Listen("tcp", "127.0.0.1:44000")
 	exclude := map[int]bool{44001: true}
 	if err == nil {
@@ -30,13 +30,12 @@ func TestAllocateFreePortInRangeAndCollectUsed(t *testing.T) {
 		t.Errorf("allocated currently bound port 44000")
 	}
 
-	// Verify CollectUsedQMPPorts reads registered machine configs
 	machinesDir := t.TempDir()
 	vmDir := filepath.Join(machinesDir, "box1")
 	if err := os.MkdirAll(vmDir, 0755); err != nil {
 		t.Fatalf("mkdir failed: %v", err)
 	}
-	vmYAML := "name: box1\nqmp:\n  host: 127.0.0.1\n  port: 44123\n"
+	vmYAML := "version: \"2\"\nname: box1\nruntime:\n  flavor: owner/repo\nqmp:\n  host: 127.0.0.1\n  port: 44123\n"
 	if err := os.WriteFile(filepath.Join(vmDir, "vm.yaml"), []byte(vmYAML), 0644); err != nil {
 		t.Fatalf("write vm.yaml failed: %v", err)
 	}
@@ -62,5 +61,81 @@ func TestResolveQMPEndpoint(t *testing.T) {
 
 	if _, _, _, err := ResolveQMPEndpoint(&config.VMConfig{}); err == nil {
 		t.Errorf("expected error for empty QMPConfig")
+	}
+}
+
+func TestParseRepoFlavorAndResolveRuntimeDir(t *testing.T) {
+	owner, repo, err := ParseRepoFlavor("https://github.com/cmspam/winq-emu.git")
+	if err != nil || owner != "cmspam" || repo != "winq-emu" {
+		t.Fatalf("unexpected ParseRepoFlavor result: (%q, %q, %v)", owner, repo, err)
+	}
+
+	base := t.TempDir()
+	dir, err := ResolveRuntimeDir(base, "cmspam/winq-emu", "alpha10")
+	want := filepath.Join(base, "cmspam", "winq-emu", "alpha10")
+	if err != nil || dir != want {
+		t.Fatalf("expected %q, got %q (err=%v)", want, dir, err)
+	}
+
+	if _, _, err := ParseRepoFlavor("winq-emu"); err == nil {
+		t.Errorf("expected error for ambiguous flavor without owner/repo")
+	}
+	if _, err := ResolveRuntimeDir(base, "cmspam/winq-emu", "../../escape"); err == nil {
+		t.Errorf("expected error for traversal version")
+	}
+}
+
+func TestResolveEnvironmentStrictStoreAndOverride(t *testing.T) {
+	runtimes := t.TempDir()
+	suffix := ""
+	if goruntime.GOOS == "windows" {
+		suffix = ".exe"
+	}
+
+	// Flat legacy directory must be ignored.
+	flatBin := filepath.Join(runtimes, "winq-emu-alpha10", "bin")
+	if err := os.MkdirAll(flatBin, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(flatBin, "qemu-system-x86_64"+suffix), []byte("flat"), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := &config.VMConfig{
+		Machine: config.MachineConfig{Arch: "x86_64"},
+		Runtime: config.RuntimeConfig{Flavor: "cmspam/winq-emu", Version: "alpha10"},
+	}
+	if _, err := resolveEnvironmentIn(cfg, runtimes); err == nil {
+		t.Fatal("expected flat legacy folder to be ignored")
+	}
+
+	// Proper 3-level repo-scoped directory resolves cleanly.
+	repoBin := filepath.Join(runtimes, "cmspam", "winq-emu", "alpha10", "bin")
+	if err := os.MkdirAll(repoBin, 0755); err != nil {
+		t.Fatal(err)
+	}
+	qemuPath := filepath.Join(repoBin, "qemu-system-x86_64"+suffix)
+	if err := os.WriteFile(qemuPath, []byte("qemu"), 0755); err != nil {
+		t.Fatal(err)
+	}
+	imgPath := filepath.Join(repoBin, "qemu-img"+suffix)
+	if err := os.WriteFile(imgPath, []byte("img"), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	env, err := resolveEnvironmentIn(cfg, runtimes)
+	if err != nil {
+		t.Fatalf("resolveEnvironmentIn failed: %v", err)
+	}
+	if env.QemuExe != qemuPath || env.QemuImg != imgPath {
+		t.Errorf("unexpected resolved env: %+v", env)
+	}
+
+	// Missing explicit executable must fail instead of falling through.
+	cfgBadOverride := &config.VMConfig{
+		Runtime: config.RuntimeConfig{Executable: filepath.Join(t.TempDir(), "missing-qemu")},
+	}
+	if _, err := resolveEnvironmentIn(cfgBadOverride, runtimes); err == nil {
+		t.Errorf("expected error for missing runtime.executable override")
 	}
 }

@@ -1,12 +1,12 @@
 package main
 
 import (
-	"bufio"
 	"flag"
 	"fmt"
 	"io"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	goruntime "runtime"
 	"strconv"
@@ -77,9 +77,9 @@ COMMANDS:
   stop <name>          Gracefully shutdown a running VM via QMP ACPI signal
   status [name]        Inspect live runtime status over QMP
   logs <name>          Display hypervisor or guest serial logs (--serial)
-  create [name]        Create a new VM configuration (runs wizard if omitted)
+  create <name>        Create a new VM from the minimal embedded template
   list                 List registered machines in standard storage
-  doctor               Validate host hypervisor and runtime availability
+  doctor               Validate host hypervisor and isolated runtime store
   setup                Self-install UVM binary to user bin and register PATH
   version              Print version information
 
@@ -89,7 +89,8 @@ FLAGS (for 'start'):
   -c, --config         Explicit path to vm.yaml
 
 FLAGS (for 'create'):
-      --os <profile>   Guest profile: linux (default) or windows
+      --runtime <repo> GitHub emulator repository (owner/repo)
+      --runtime-version <tag>  Emulator release tag (default: latest)
   -f, --force          Overwrite existing vm.yaml
 `, version.Version)
 }
@@ -113,7 +114,10 @@ func resolveVMDir(target string) (string, string, error) {
 		if err != nil {
 			return "", "", err
 		}
-		absDir, _ := filepath.Abs(target)
+		absDir, err := filepath.Abs(target)
+		if err != nil {
+			return "", "", err
+		}
 		return absDir, cfgPath, nil
 	}
 
@@ -188,7 +192,13 @@ func handleStart(args []string) {
 		os.Exit(1)
 	}
 
-	env, err := runtime.ResolveEnvironment(cfg)
+	if cfg.Runtime.Executable == "" && cfg.Runtime.Flavor == template.PlaceholderFlavor {
+		fmt.Printf("[ERROR] runtime.flavor in %s is still the placeholder %q; set it to a real GitHub repo (owner/repo) or configure runtime.executable\n",
+			cfgFile, template.PlaceholderFlavor)
+		os.Exit(1)
+	}
+
+	env, err := runtime.EnsureRuntime(cfg)
 	if err != nil {
 		fmt.Printf("[ERROR] %v\n", err)
 		os.Exit(1)
@@ -199,7 +209,11 @@ func handleStart(args []string) {
 		used := runtime.CollectUsedQMPPorts(config.GetStandardPaths().Machines)
 		qmpPort, allocErr := runtime.AllocateFreePortInRange(cfg.QMP.Host, runtime.DefaultQMPPortStart, runtime.DefaultQMPPortEnd, used)
 		if allocErr != nil {
-			qmpPort, _ = runtime.FindFreePort()
+			qmpPort, err = runtime.FindFreePort()
+			if err != nil {
+				fmt.Printf("[ERROR] Failed to allocate QMP port: %v\n", err)
+				os.Exit(1)
+			}
 		}
 		host := cfg.QMP.Host
 		if host == "" {
@@ -207,6 +221,7 @@ func handleStart(args []string) {
 		}
 		qmpAddr = net.JoinHostPort(host, strconv.Itoa(qmpPort))
 		qmpArg = "tcp:" + qmpAddr
+		fmt.Printf("[WARN] No qmp.port or qmp.socket set in vm.yaml; using ephemeral %s ('uvm status'/'uvm stop' will not discover this VM automatically).\n", qmpAddr)
 	}
 
 	qemuArgs, err := compiler.Compile(cfg, env.ShareDir, qmpArg)
@@ -347,7 +362,10 @@ func handleLogs(args []string) {
 		os.Exit(1)
 	}
 
-	cfg, _ := config.LoadVMConfig(cfgFile)
+	cfg, loadErr := config.LoadVMConfig(cfgFile)
+	if loadErr != nil {
+		fmt.Printf("[WARN] Could not parse %s (%v); falling back to default log filenames.\n", cfgFile, loadErr)
+	}
 
 	resolveLogPath := func(configured, fallback string) string {
 		name := configured
@@ -368,7 +386,6 @@ func handleLogs(args []string) {
 		serialFile := resolveLogPath(cfgSerial, "serial0.log")
 		data, err := os.ReadFile(serialFile)
 		if err != nil {
-			// Fallback check for legacy serial.log
 			legacyFile := filepath.Join(vmDir, "serial.log")
 			data, err = os.ReadFile(legacyFile)
 			if err != nil {
@@ -392,7 +409,6 @@ func handleLogs(args []string) {
 	logFile := resolveLogPath(cfgQemu, "qemu.log")
 	data, err := os.ReadFile(logFile)
 	if err != nil {
-		// Fallback check for legacy vm.log
 		legacyFile := filepath.Join(vmDir, "vm.log")
 		data, err = os.ReadFile(legacyFile)
 		if err != nil {
@@ -410,7 +426,7 @@ func handleLogs(args []string) {
 }
 
 type createCLIOptions struct {
-	template.CreateOptions
+	template.RenderOptions
 	Force bool
 }
 
@@ -421,11 +437,14 @@ func parseCreateArgs(args []string) (createCLIOptions, error) {
 
 	fs.BoolVar(&opts.Force, "force", false, "Overwrite existing vm.yaml if machine already exists")
 	fs.BoolVar(&opts.Force, "f", false, "Overwrite existing vm.yaml (shorthand)")
-	fs.StringVar(&opts.Profile, "os", "linux", "Guest profile: linux or windows")
+	fs.StringVar(&opts.RuntimeFlavor, "runtime", "", "GitHub emulator repository (owner/repo)")
+	fs.StringVar(&opts.RuntimeVersion, "runtime-version", "", "Emulator release tag (default: latest)")
 
 	valueFlags := map[string]bool{
-		"--os": true,
-		"-os":  true,
+		"--runtime":         true,
+		"-runtime":          true,
+		"--runtime-version": true,
+		"-runtime-version":  true,
 	}
 
 	name, flagArgs := separatePositionalAndFlags(args, valueFlags)
@@ -433,122 +452,14 @@ func parseCreateArgs(args []string) (createCLIOptions, error) {
 		return opts, err
 	}
 	if fs.NArg() > 0 {
-		return opts, fmt.Errorf("unexpected argument %q (customize specs inside vm.yaml or run 'uvm create' for the wizard)", fs.Arg(0))
+		return opts, fmt.Errorf("unexpected argument %q (customize specs directly inside vm.yaml)", fs.Arg(0))
+	}
+	if name == "" {
+		return opts, fmt.Errorf("machine name is required (usage: uvm create <name> [--runtime owner/repo] [--runtime-version tag] [-f])")
 	}
 
 	opts.Name = name
 	return opts, nil
-}
-
-func promptWithDefault(reader *bufio.Reader, out io.Writer, label, def string) string {
-	if def != "" {
-		fmt.Fprintf(out, "  %s [%s]: ", label, def)
-	} else {
-		fmt.Fprintf(out, "  %s: ", label)
-	}
-	line, _ := reader.ReadString('\n')
-	trimmed := strings.TrimSpace(line)
-	if trimmed == "" {
-		return def
-	}
-	return trimmed
-}
-
-func runCreateWizard(opts *createCLIOptions, in io.Reader, out io.Writer) error {
-	fmt.Fprintln(out, "UVM Interactive Machine Wizard (press Enter to accept defaults)")
-	fmt.Fprintln(out, "---------------------------------------------------------------")
-
-	reader := bufio.NewReader(in)
-	defaultName := opts.Name
-	if defaultName == "" {
-		defaultName = "my-vm"
-	}
-	opts.Name = promptWithDefault(reader, out, "Machine name", defaultName)
-	if err := config.ValidateMachineName(opts.Name); err != nil {
-		return err
-	}
-
-	defaultProfile := opts.Profile
-	if defaultProfile == "" {
-		defaultProfile = "linux"
-	}
-	opts.Profile = strings.ToLower(promptWithDefault(reader, out,
-		fmt.Sprintf("Guest profile (%s)", strings.Join(template.SupportedProfiles(), ", ")), defaultProfile))
-
-	// Resolve profile minimums cleanly via generator without duplicating defaults.
-	preview, err := template.BuildVMConfig(opts.CreateOptions)
-	if err != nil {
-		return err
-	}
-
-	defCores := opts.Cores
-	if defCores <= 0 {
-		defCores = preview.Hardware.CPU.Cores
-	}
-	coresStr := promptWithDefault(reader, out, "CPU cores", strconv.Itoa(defCores))
-	parsedCores, convErr := strconv.Atoi(coresStr)
-	if convErr != nil || parsedCores <= 0 {
-		return fmt.Errorf("invalid CPU core count '%s'", coresStr)
-	}
-	opts.Cores = parsedCores
-
-	defMem := opts.Memory
-	if defMem == "" {
-		defMem = preview.Hardware.Memory.Size
-	}
-	opts.Memory = promptWithDefault(reader, out, "Memory (RAM)", defMem)
-
-	defDiskSize := opts.DiskSize
-	defDiskFmt := preview.Storage.Disks[0].Format
-	if defDiskSize == "" {
-		defDiskSize = preview.Storage.Disks[0].Size
-	}
-	opts.DiskSize = promptWithDefault(reader, out, fmt.Sprintf("Disk capacity (%s)", defDiskFmt), defDiskSize)
-
-	iso := promptWithDefault(reader, out, "Installer ISO path (optional)", opts.ISO)
-	opts.ISO = strings.Trim(iso, "\"")
-
-	if opts.Profile == "windows" {
-		vio := promptWithDefault(reader, out, "VirtIO driver ISO (optional, enables VirtIO on Windows)", opts.VirtioISO)
-		opts.VirtioISO = strings.Trim(vio, "\"")
-	}
-
-	return nil
-}
-
-func printCreateSummary(cfg *config.VMConfig, profile, hostOS, hostArch, targetDir, destPath string) {
-	if hostOS == "" {
-		hostOS = goruntime.GOOS
-	}
-	if hostArch == "" {
-		hostArch = goruntime.GOARCH
-	}
-	if profile == "" {
-		profile = cfg.OS
-	}
-
-	fmt.Printf("\nCreated virtual machine '%s':\n", cfg.Name)
-	fmt.Printf("  Config  : %s\n", destPath)
-	fmt.Printf("  Profile : guest=%s, host=%s/%s, arch=%s (%s), accel=%s (%s)\n",
-		profile, hostOS, hostArch, cfg.Machine.Arch, cfg.Machine.Chipset, cfg.Acceleration.Backend, cfg.Acceleration.Mode)
-	fmt.Printf("  Compute : %d vCPU, %s RAM\n", cfg.Hardware.CPU.Cores, cfg.Hardware.Memory.Size)
-	if len(cfg.Storage.Disks) > 0 {
-		d := cfg.Storage.Disks[0]
-		diskPath := d.Path
-		if !filepath.IsAbs(diskPath) {
-			diskPath = filepath.Join(targetDir, diskPath)
-		}
-		fmt.Printf("  Disk    : %s (%s, %s, %s — created lazily on first 'uvm start')\n",
-			diskPath, d.Size, d.Format, d.Interface)
-	}
-	if len(cfg.Storage.ISOs) > 0 {
-		fmt.Printf("  ISOs    : %s\n", strings.Join(cfg.Storage.ISOs, ", "))
-	}
-	fmt.Printf("  QMP     : %s:%d\n", cfg.QMP.Host, cfg.QMP.Port)
-	fmt.Println("\nNext steps:")
-	fmt.Printf("  1. Review or edit config   : %s\n", destPath)
-	fmt.Printf("  2. Preview QEMU flags      : uvm start %s --dry-run\n", cfg.Name)
-	fmt.Printf("  3. Boot & create disk image: uvm start %s\n", cfg.Name)
 }
 
 func handleCreate(args []string) {
@@ -560,13 +471,6 @@ func handleCreate(args []string) {
 		}
 		fmt.Printf("[ERROR] %v\n", err)
 		os.Exit(1)
-	}
-
-	if opts.Name == "" {
-		if err := runCreateWizard(&opts, os.Stdin, os.Stdout); err != nil {
-			fmt.Printf("[ERROR] %v\n", err)
-			os.Exit(1)
-		}
 	}
 
 	if err := config.ValidateMachineName(opts.Name); err != nil {
@@ -583,30 +487,28 @@ func handleCreate(args []string) {
 		os.Exit(1)
 	}
 
-	if err := os.MkdirAll(targetDir, 0755); err != nil {
-		fmt.Printf("[ERROR] Failed to create machine directory: %v\n", err)
-		os.Exit(1)
-	}
-
 	if opts.QMPPort == 0 {
 		used := runtime.CollectUsedQMPPorts(paths.Machines)
 		allocated, allocErr := runtime.AllocateFreePortInRange(runtime.DefaultQMPHost, runtime.DefaultQMPPortStart, runtime.DefaultQMPPortEnd, used)
 		if allocErr != nil {
-			opts.QMPPort, _ = runtime.FindFreePort()
+			opts.QMPPort, err = runtime.FindFreePort()
+			if err != nil {
+				fmt.Printf("[ERROR] Failed to allocate QMP port: %v\n", err)
+				os.Exit(1)
+			}
 		} else {
 			opts.QMPPort = allocated
 		}
 	}
 
-	cfg, err := template.BuildVMConfig(opts.CreateOptions)
+	content, err := template.RenderMinimal(opts.RenderOptions)
 	if err != nil {
 		fmt.Printf("[ERROR] %v\n", err)
 		os.Exit(1)
 	}
 
-	content, err := template.RenderVMConfigYAML(cfg)
-	if err != nil {
-		fmt.Printf("[ERROR] Failed to serialize vm.yaml: %v\n", err)
+	if err := os.MkdirAll(targetDir, 0755); err != nil {
+		fmt.Printf("[ERROR] Failed to create machine directory: %v\n", err)
 		os.Exit(1)
 	}
 
@@ -621,32 +523,49 @@ func handleCreate(args []string) {
 		os.Exit(1)
 	}
 
-	printCreateSummary(loaded, opts.Profile, opts.HostOS, opts.HostArch, targetDir, destPath)
+	fmt.Printf("\nCreated virtual machine '%s':\n", loaded.Name)
+	fmt.Printf("  Config  : %s\n", destPath)
+	fmt.Printf("  Schema  : v%s (minimal neutral fallback)\n", loaded.Version)
+	fmt.Printf("  Runtime : %s@%s\n", loaded.Runtime.Flavor, loaded.Runtime.Version)
+	fmt.Printf("  QMP     : %s:%d\n", loaded.QMP.Host, loaded.QMP.Port)
+	fmt.Println("\nNext steps:")
+	if loaded.Runtime.Flavor == template.PlaceholderFlavor {
+		fmt.Printf("  1. Set runtime.flavor in %s (e.g. \"owner/repo\")\n", destPath)
+	} else {
+		fmt.Printf("  1. Review or edit config   : %s\n", destPath)
+	}
+	fmt.Printf("  2. Preview QEMU flags      : uvm start %s --dry-run\n", loaded.Name)
+	fmt.Printf("  3. Boot & create disk image: uvm start %s\n", loaded.Name)
+}
+
+func listRegisteredMachines(machinesDir string) []struct{ name, cfgPath string } {
+	var found []struct{ name, cfgPath string }
+	entries, err := os.ReadDir(machinesDir)
+	if err != nil {
+		return found
+	}
+	for _, e := range entries {
+		if !e.IsDir() {
+			continue
+		}
+		if cfgPath, err := config.FindVMConfig(filepath.Join(machinesDir, e.Name())); err == nil {
+			found = append(found, struct{ name, cfgPath string }{name: e.Name(), cfgPath: cfgPath})
+		}
+	}
+	return found
 }
 
 func handleList() {
 	paths := config.GetStandardPaths()
 	fmt.Printf("Machines Store: %s\n\n", paths.Machines)
 
-	entries, err := os.ReadDir(paths.Machines)
-	if err != nil {
-		fmt.Println("No machines found or store directory not created yet.")
+	machines := listRegisteredMachines(paths.Machines)
+	if len(machines) == 0 {
+		fmt.Println("  (No machines configured yet. Run 'uvm create <name>' to create one).")
 		return
 	}
-
-	count := 0
-	for _, e := range entries {
-		if e.IsDir() {
-			cfgPath := filepath.Join(paths.Machines, e.Name(), "vm.yaml")
-			if _, err := os.Stat(cfgPath); err == nil {
-				fmt.Printf("  • %-20s [%s]\n", e.Name(), cfgPath)
-				count++
-			}
-		}
-	}
-
-	if count == 0 {
-		fmt.Println("  (No machines configured yet. Run 'uvm create' to create one).")
+	for _, m := range machines {
+		fmt.Printf("  • %-20s [%s]\n", m.name, m.cfgPath)
 	}
 }
 
@@ -667,12 +586,21 @@ func resolveBinInstallDir(goos string) string {
 		if localAppData == "" {
 			localAppData = filepath.Join(home, "AppData", "Local")
 		}
-		return filepath.Join(localAppData, "uvm", "bin")
+		// Microsoft FOLDERID_UserProgramFiles convention separates executables from data.
+		return filepath.Join(localAppData, "Programs", "uvm")
 	}
 	if xdgBin := os.Getenv("XDG_BIN_HOME"); xdgBin != "" {
 		return xdgBin
 	}
 	return filepath.Join(home, ".local", "bin")
+}
+
+func sameFilePath(a, b, goos string) bool {
+	ca, cb := filepath.Clean(a), filepath.Clean(b)
+	if goos == "windows" {
+		return strings.EqualFold(ca, cb)
+	}
+	return ca == cb
 }
 
 func handleSetup() {
@@ -682,28 +610,75 @@ func handleSetup() {
 		os.Exit(1)
 	}
 
+	absSrc, err := filepath.Abs(exePath)
+	if err != nil {
+		fmt.Printf("[ERROR] Failed to resolve executable path: %v\n", err)
+		os.Exit(1)
+	}
+
 	binDir := resolveBinInstallDir(goruntime.GOOS)
 	if err := os.MkdirAll(binDir, 0755); err != nil {
 		fmt.Printf("[ERROR] Failed to create install directory %s: %v\n", binDir, err)
 		os.Exit(1)
 	}
 
-	dest := filepath.Join(binDir, filepath.Base(exePath))
-	if absSrc, _ := filepath.Abs(exePath); absSrc == dest {
+	dest := filepath.Join(binDir, filepath.Base(absSrc))
+	if sameFilePath(absSrc, dest, goruntime.GOOS) {
 		fmt.Printf("UVM is already installed at: %s\n", dest)
 		return
 	}
 
-	data, err := os.ReadFile(exePath)
+	data, err := os.ReadFile(absSrc)
 	if err != nil {
 		fmt.Printf("[ERROR] Failed to read current executable: %v\n", err)
 		os.Exit(1)
 	}
-	if err := os.WriteFile(dest, data, 0755); err != nil {
+
+	tmpFile, err := os.CreateTemp(binDir, ".uvm-install-*")
+	if err != nil {
+		fmt.Printf("[ERROR] Failed to create temporary file in %s: %v\n", binDir, err)
+		os.Exit(1)
+	}
+	tmpPath := tmpFile.Name()
+	if _, err := tmpFile.Write(data); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpPath)
+		fmt.Printf("[ERROR] Failed to write temporary binary: %v\n", err)
+		os.Exit(1)
+	}
+	if err := tmpFile.Chmod(0755); err != nil {
+		_ = tmpFile.Close()
+		_ = os.Remove(tmpPath)
+		fmt.Printf("[ERROR] Failed to set executable permissions: %v\n", err)
+		os.Exit(1)
+	}
+	if err := tmpFile.Close(); err != nil {
+		_ = os.Remove(tmpPath)
+		fmt.Printf("[ERROR] Failed to finalize temporary binary: %v\n", err)
+		os.Exit(1)
+	}
+	if err := os.Rename(tmpPath, dest); err != nil {
+		_ = os.Remove(tmpPath)
 		fmt.Printf("[ERROR] Failed to install binary to %s: %v\n", dest, err)
 		os.Exit(1)
 	}
 
 	fmt.Printf("UVM binary installed to: %s\n", dest)
-	fmt.Println("Ensure this directory is added to your PATH environment variable.")
+	if goruntime.GOOS == "windows" {
+		if err := ensureWindowsUserPath(binDir); err != nil {
+			fmt.Printf("[WARN] Could not update user PATH automatically: %v\n", err)
+			fmt.Println("Ensure this directory is added to your PATH environment variable.")
+		} else {
+			fmt.Printf("Ensured %s is in your user PATH (open a new terminal to use 'uvm').\n", binDir)
+		}
+	} else {
+		fmt.Println("Ensure this directory is added to your PATH environment variable.")
+	}
+}
+
+func ensureWindowsUserPath(dir string) error {
+	ps := `$d = $env:UVM_BIN_DIR; $p = [Environment]::GetEnvironmentVariable('Path', 'User'); $parts = @(); if ($p) { $parts = $p -split ';' | Where-Object { $_ -ne '' } }; if ($parts -notcontains $d) { [Environment]::SetEnvironmentVariable('Path', (($parts + $d) -join ';'), 'User') }`
+	cmd := exec.Command("powershell", "-NoProfile", "-NonInteractive", "-Command", ps)
+	cmd.Env = append(os.Environ(), "UVM_BIN_DIR="+dir)
+	return cmd.Run()
 }
