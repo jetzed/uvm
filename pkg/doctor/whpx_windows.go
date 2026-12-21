@@ -22,9 +22,9 @@ func probeWindowsWHPX() (bool, bool) {
 	// WHvCapabilityCodeHypervisorPresent = 0x00000000
 	hr, _, _ := proc.Call(
 		uintptr(0),
-		uintptr(unsafe.Pointer(&present)),
+		uintptr(unsafe.Pointer(&present)), //nolint:gosec // G103: required by Win32 WHvGetCapability syscall ABI
 		uintptr(unsafe.Sizeof(present)),
-		uintptr(unsafe.Pointer(&written)),
+		uintptr(unsafe.Pointer(&written)), //nolint:gosec // G103: required by Win32 WHvGetCapability syscall ABI
 	)
 	if hr != 0 {
 		return false, false
