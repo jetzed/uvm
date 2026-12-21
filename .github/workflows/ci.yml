@@ -38,14 +38,7 @@ jobs:
         run: go mod verify
 
       - name: Check Formatting (gofmt)
-        shell: bash
-        run: |
-          UNFORMATTED="$(gofmt -l .)"
-          if [[ -n "$UNFORMATTED" ]]; then
-            echo "Unformatted Go files:"
-            echo "$UNFORMATTED"
-            exit 1
-          fi
+        run: go run ./scripts/fmtcheck
 
       - name: Run Vet
         run: go vet ./...
@@ -95,4 +88,4 @@ jobs:
       - name: Run golangci-lint
         uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
         with:
-          version: latest
+          version: v2.16.0
