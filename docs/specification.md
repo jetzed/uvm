@@ -23,6 +23,7 @@ machine:
 runtime:
   flavor: "owner/repo"  # Required GitHub repo reference unless executable is set
   version: "latest"     # Release tag (or "latest")
+  asset: ""             # Optional exact zip filename or glob pattern (e.g. "winq-emu-*-portable.zip")
   executable: ""        # Optional explicit binary override
 
 # Hardware compute
@@ -125,23 +126,26 @@ uvm [command] [flags]
 
 COMMANDS:
   create <name>          Create a new VM from the minimal embedded template
-  start [name]           Boot a virtual machine (defaults to current dir)
+  start [target]         Boot a VM (machine name, directory, or direct path to vm.yaml)
   stop <name>            Gracefully stop a running VM via per-machine QMP socket
   status [name]          Query live status via per-machine QMP socket
   logs <name> [--serial] View hypervisor log (qemu.log) or guest serial console (serial0.log)
   list                   List all registered machines (vm.yaml / vm.yml) in standard store
   doctor                 Verify host hypervisor capabilities and isolated runtime store
   setup                  Install UVM binary to per-user executable folder
+  schema                 Print the embedded JSON Schema for vm.yaml (schema v2)
   version                Show UVM version information
 
 FLAGS (for 'start'):
   -c, --config <file>    Custom path to vm.yaml
+      --runtime-dir <dir> Override runtimes store directory (portable mode)
   -g, --gui              Launch in silent windowless GUI mode (w.exe)
       --dry-run          Assemble and print QEMU command without executing
 
 FLAGS (for 'create'):
       --runtime <repo>         GitHub emulator repository (owner/repo)
       --runtime-version <tag>  Emulator release tag (default: latest)
+      --runtime-asset <glob>   Exact zip filename or glob pattern
   -f, --force                  Overwrite existing vm.yaml
 
 GLOBAL FLAGS:

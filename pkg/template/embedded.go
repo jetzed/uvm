@@ -25,6 +25,7 @@ type RenderOptions struct {
 	Name           string
 	RuntimeFlavor  string
 	RuntimeVersion string
+	RuntimeAsset   string
 	QMPPort        int
 }
 
@@ -53,6 +54,11 @@ func RenderMinimal(opts RenderOptions) (string, error) {
 		return "", err
 	}
 
+	asset := strings.TrimSpace(opts.RuntimeAsset)
+	if err := config.ValidateAssetPattern(asset); err != nil {
+		return "", err
+	}
+
 	qmpPort := opts.QMPPort
 	if qmpPort == 0 {
 		qmpPort = 44000
@@ -64,7 +70,11 @@ func RenderMinimal(opts RenderOptions) (string, error) {
 	out := minimalTemplate
 	out = strings.Replace(out, `name: "my-vm"`, fmt.Sprintf(`name: %q`, opts.Name), 1)
 	out = strings.Replace(out, `flavor: "owner/repo"`, fmt.Sprintf(`flavor: %q`, flavor), 1)
-	out = strings.Replace(out, `version: "latest"`, fmt.Sprintf(`version: %q`, version), 1)
+	if asset != "" {
+		out = strings.Replace(out, `version: "latest"`, fmt.Sprintf("version: %q\n  asset: %q", version, asset), 1)
+	} else {
+		out = strings.Replace(out, `version: "latest"`, fmt.Sprintf(`version: %q`, version), 1)
+	}
 	out = strings.Replace(out, `port: 44000`, "port: "+strconv.Itoa(qmpPort), 1)
 	return out, nil
 }

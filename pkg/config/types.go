@@ -40,11 +40,18 @@ type QMPConfig struct {
 	Socket string `yaml:"socket,omitempty"` // Optional UNIX socket path (overrides host/port)
 }
 
-// RuntimeConfig specifies the emulator repository reference, release tag, or explicit binary override.
+// RuntimeConfig specifies the emulator repository reference, release tag, asset selector, or explicit binary override.
 type RuntimeConfig struct {
 	Flavor     string `yaml:"flavor,omitempty"`     // Explicit GitHub repo reference "owner/repo"
 	Version    string `yaml:"version,omitempty"`    // Release tag (or "latest")
+	Asset      string `yaml:"asset,omitempty"`      // Optional exact asset filename or glob (e.g. "winq-emu-*-portable.zip")
 	Executable string `yaml:"executable,omitempty"` // Optional explicit executable override
+}
+
+// UserConfig holds optional, user-created preferences loaded lazily from config.yaml.
+// UVM never creates this file automatically.
+type UserConfig struct {
+	DefaultRuntime RuntimeConfig `yaml:"default_runtime,omitempty"`
 }
 
 // HardwareConfig defines CPU and RAM allocations.

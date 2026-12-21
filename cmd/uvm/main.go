@@ -60,6 +60,9 @@ func main() {
 	case "setup":
 		handleSetup()
 
+	case "schema":
+		fmt.Print(template.GetSchema())
+
 	default:
 		fmt.Printf("Unknown command '%s'. Run 'uvm help' for usage.\n", cmd)
 		os.Exit(1)
@@ -73,7 +76,7 @@ USAGE:
   uvm <command> [options]
 
 COMMANDS:
-  start [name]         Boot a virtual machine (target directory or machine name)
+  start [target]       Boot a VM (machine name, directory, or path to vm.yaml)
   stop <name>          Gracefully shutdown a running VM via QMP ACPI signal
   status [name]        Inspect live runtime status over QMP
   logs <name>          Display hypervisor or guest serial logs (--serial)
@@ -81,17 +84,20 @@ COMMANDS:
   list                 List registered machines in standard storage
   doctor               Validate host hypervisor and isolated runtime store
   setup                Self-install UVM binary to user bin and register PATH
+  schema               Print the embedded JSON Schema for vm.yaml (schema v2)
   version              Print version information
 
 FLAGS (for 'start'):
-  -g, --gui            Launch detached windowless GUI mode (w.exe)
-      --dry-run        Compile and print QEMU command arguments without launching
-  -c, --config         Explicit path to vm.yaml
+  -g, --gui                Launch detached windowless GUI mode (w.exe)
+      --dry-run            Compile and print QEMU command arguments without launching
+  -c, --config <file>      Explicit path to vm.yaml
+      --runtime-dir <dir>  Override runtimes store directory (portable mode)
 
 FLAGS (for 'create'):
-      --runtime <repo> GitHub emulator repository (owner/repo)
+      --runtime <repo>         GitHub emulator repository (owner/repo)
       --runtime-version <tag>  Emulator release tag (default: latest)
-  -f, --force          Overwrite existing vm.yaml
+      --runtime-asset <glob>   Exact zip filename or glob pattern
+  -f, --force                  Overwrite existing vm.yaml
 `, version.Version)
 }
 
@@ -108,8 +114,15 @@ func resolveVMDir(target string) (string, string, error) {
 		return cwd, cfgPath, nil
 	}
 
-	// Check if target is a path
-	if fi, err := os.Stat(target); err == nil && fi.IsDir() {
+	// Check if target is a direct path to a vm.yaml file or directory
+	if fi, err := os.Stat(target); err == nil {
+		if !fi.IsDir() {
+			absFile, err := filepath.Abs(target)
+			if err != nil {
+				return "", "", err
+			}
+			return filepath.Dir(absFile), absFile, nil
+		}
 		cfgPath, err := config.FindVMConfig(target)
 		if err != nil {
 			return "", "", err
@@ -165,10 +178,12 @@ func handleStart(args []string) {
 	dryRun := fs.Bool("dry-run", false, "Print command without executing")
 	configPath := fs.String("config", "", "Custom path to vm.yaml")
 	fs.StringVar(configPath, "c", "", "Custom path to vm.yaml (shorthand)")
+	runtimeDir := fs.String("runtime-dir", "", "Override runtimes store directory (portable mode)")
 
 	target, flagArgs := separatePositionalAndFlags(args, map[string]bool{
-		"-c":       true,
-		"--config": true,
+		"-c":            true,
+		"--config":      true,
+		"--runtime-dir": true,
 	})
 	_ = fs.Parse(flagArgs)
 
@@ -186,22 +201,88 @@ func handleStart(args []string) {
 		}
 	}
 
-	cfg, err := config.LoadVMConfig(cfgFile)
+	cfg, err := config.LoadVMConfigRaw(cfgFile)
 	if err != nil {
 		fmt.Printf("[ERROR] %v\n", err)
 		os.Exit(1)
 	}
 
-	if cfg.Runtime.Executable == "" && cfg.Runtime.Flavor == template.PlaceholderFlavor {
-		fmt.Printf("[ERROR] runtime.flavor in %s is still the placeholder %q; set it to a real GitHub repo (owner/repo) or configure runtime.executable\n",
-			cfgFile, template.PlaceholderFlavor)
+	// Apply optional lazy user config.yaml default_runtime only when vm.yaml leaves runtime unset.
+	runtimeUnset := cfg.Runtime.Executable == "" && (cfg.Runtime.Flavor == "" || cfg.Runtime.Flavor == template.PlaceholderFlavor)
+	if runtimeUnset {
+		userCfg, ucErr := config.LoadUserConfig(config.GetUserConfigPath())
+		if ucErr != nil {
+			fmt.Printf("[WARN] Ignoring user config: %v\n", ucErr)
+		} else if userCfg != nil && (userCfg.DefaultRuntime.Executable != "" || userCfg.DefaultRuntime.Flavor != "") {
+			cfg.Runtime = userCfg.DefaultRuntime
+			runtimeUnset = false
+		}
+	}
+
+	config.ApplyDefaults(cfg)
+
+	runtimesBase := config.GetStandardPaths().Runtimes
+	if *runtimeDir != "" {
+		absRT, absErr := filepath.Abs(*runtimeDir)
+		if absErr != nil {
+			fmt.Printf("[ERROR] Invalid --runtime-dir %q: %v\n", *runtimeDir, absErr)
+			os.Exit(1)
+		}
+		runtimesBase = absRT
+	}
+
+	var env *runtime.Environment
+	if runtimeUnset {
+		if !isTerminal(os.Stdin) {
+			fmt.Printf("[ERROR] runtime.flavor in %s is unset or placeholder %q; set it to a real GitHub repo (owner/repo), configure runtime.executable, or set default_runtime in %s\n",
+				cfgFile, template.PlaceholderFlavor, config.GetUserConfigPath())
+			os.Exit(1)
+		}
+		selectedEnv, selectedRT, save, selErr := selectRuntimeInteractive(cfg, cfgFile, runtimesBase, os.Stdin, os.Stdout)
+		if selErr != nil {
+			fmt.Printf("[ERROR] %v\n", selErr)
+			os.Exit(1)
+		}
+		env = selectedEnv
+		cfg.Runtime = selectedRT
+		if save {
+			if saveErr := updateVMConfigRuntime(cfgFile, selectedRT); saveErr != nil {
+				fmt.Printf("[WARN] Failed to save runtime selection to %s: %v\n", cfgFile, saveErr)
+			} else {
+				fmt.Printf("Saved runtime selection to %s.\n", cfgFile)
+			}
+		}
+	}
+
+	if err := config.ValidateVMConfig(cfg); err != nil {
+		fmt.Printf("[ERROR] invalid vm config in %s: %v\n", cfgFile, err)
 		os.Exit(1)
 	}
 
-	env, err := runtime.EnsureRuntime(cfg)
-	if err != nil {
-		fmt.Printf("[ERROR] %v\n", err)
-		os.Exit(1)
+	if env == nil {
+		env, err = runtime.EnsureRuntimeWithBase(cfg, runtimesBase)
+		if err != nil {
+			if isTerminal(os.Stdin) {
+				fmt.Printf("[WARN] %v\n", err)
+				selectedEnv, selectedRT, save, selErr := selectRuntimeInteractive(cfg, cfgFile, runtimesBase, os.Stdin, os.Stdout)
+				if selErr != nil {
+					fmt.Printf("[ERROR] %v\n", selErr)
+					os.Exit(1)
+				}
+				env = selectedEnv
+				cfg.Runtime = selectedRT
+				if save {
+					if saveErr := updateVMConfigRuntime(cfgFile, selectedRT); saveErr != nil {
+						fmt.Printf("[WARN] Failed to save runtime selection to %s: %v\n", cfgFile, saveErr)
+					} else {
+						fmt.Printf("Saved runtime selection to %s.\n", cfgFile)
+					}
+				}
+			} else {
+				fmt.Printf("[ERROR] %v\n", err)
+				os.Exit(1)
+			}
+		}
 	}
 
 	_, qmpAddr, qmpArg, qmpErr := runtime.ResolveQMPEndpoint(cfg)
@@ -439,12 +520,15 @@ func parseCreateArgs(args []string) (createCLIOptions, error) {
 	fs.BoolVar(&opts.Force, "f", false, "Overwrite existing vm.yaml (shorthand)")
 	fs.StringVar(&opts.RuntimeFlavor, "runtime", "", "GitHub emulator repository (owner/repo)")
 	fs.StringVar(&opts.RuntimeVersion, "runtime-version", "", "Emulator release tag (default: latest)")
+	fs.StringVar(&opts.RuntimeAsset, "runtime-asset", "", "Exact zip filename or glob pattern")
 
 	valueFlags := map[string]bool{
 		"--runtime":         true,
 		"-runtime":          true,
 		"--runtime-version": true,
 		"-runtime-version":  true,
+		"--runtime-asset":   true,
+		"-runtime-asset":    true,
 	}
 
 	name, flagArgs := separatePositionalAndFlags(args, valueFlags)

@@ -12,6 +12,7 @@ import (
 	"io"
 	"net/http"
 	"os"
+	"path"
 	"path/filepath"
 	"strings"
 	"time"
@@ -73,6 +74,14 @@ func EnsureRuntime(cfg *config.VMConfig) (*Environment, error) {
 	return ensureRuntimeWithOptions(cfg, defaultInstallerOptions())
 }
 
+// EnsureRuntimeWithBase behaves like EnsureRuntime using an explicit runtimes store directory
+// (supporting portable --runtime-dir layouts without touching OS standard folders).
+func EnsureRuntimeWithBase(cfg *config.VMConfig, runtimesBase string) (*Environment, error) {
+	opts := defaultInstallerOptions()
+	opts.runtimesBase = runtimesBase
+	return ensureRuntimeWithOptions(cfg, opts)
+}
+
 func ensureRuntimeWithOptions(cfg *config.VMConfig, opts installerOptions) (*Environment, error) {
 	if cfg.Runtime.Executable != "" {
 		return resolveEnvironmentIn(cfg, opts.runtimesBase)
@@ -130,15 +139,22 @@ func ensureRuntimeWithOptions(cfg *config.VMConfig, opts installerOptions) (*Env
 		return nil, err
 	}
 
-	asset, ok := pickZipAsset(rel.Assets)
-	if !ok {
-		return nil, fmt.Errorf("no portable .zip asset found in release %s/%s@%s", owner, repo, rel.TagName)
+	asset, err := pickZipAsset(rel.Assets, cfg.Runtime.Asset)
+	if err != nil {
+		return nil, fmt.Errorf("failed to select runtime archive in %s/%s@%s: %w", owner, repo, rel.TagName, err)
 	}
 
 	expectedSHA, err := resolveAssetSHA256(opts, rel.Assets, asset)
 	if err != nil {
 		return nil, fmt.Errorf("refusing unverified runtime download for %s/%s@%s (%s): %w",
 			owner, repo, rel.TagName, asset.Name, err)
+	}
+
+	// Deduplicate across releases when an identical archive SHA-256 is already installed locally.
+	if existingDir, existingEnv, found := FindInstalledBySHA256(opts.runtimesBase, owner, repo, expectedSHA, cfg.Machine.Arch); found {
+		fmt.Printf("Reusing identical runtime %s/%s from %s (matching SHA-256) — skipping download.\n",
+			owner, repo, existingDir)
+		return existingEnv, nil
 	}
 
 	fmt.Printf("Downloading %s (%d bytes)...\n", asset.Name, asset.Size)
@@ -159,6 +175,17 @@ func ensureRuntimeWithOptions(cfg *config.VMConfig, opts installerOptions) (*Env
 	if err := extractZip(tmpZip, tmpDir); err != nil {
 		_ = os.RemoveAll(tmpDir)
 		return nil, fmt.Errorf("failed to extract %s: %w", asset.Name, err)
+	}
+	if err := WriteRuntimeMeta(tmpDir, RuntimeMeta{
+		Owner:       owner,
+		Repo:        repo,
+		Version:     resolvedVer,
+		Asset:       asset.Name,
+		SHA256:      expectedSHA,
+		InstalledAt: time.Now().UTC().Format(time.RFC3339),
+	}); err != nil {
+		_ = os.RemoveAll(tmpDir)
+		return nil, fmt.Errorf("failed to write runtime metadata: %w", err)
 	}
 
 	if err := atomicReplaceDir(tmpDir, targetDir); err != nil {
@@ -211,25 +238,72 @@ func fetchRelease(opts installerOptions, apiURL string) (*ghRelease, error) {
 	return &rel, nil
 }
 
-func pickZipAsset(assets []ghAsset) (ghAsset, bool) {
-	var fallback *ghAsset
-	for i := range assets {
-		a := assets[i]
+func isExcludedArchiveName(lowerName string) bool {
+	stem := strings.TrimSuffix(lowerName, ".zip")
+	for _, marker := range []string{"-source", "_source", ".source", "-sources", "_sources", "-src", "_src", "-debug", "_debug", "-symbols", "_symbols"} {
+		if strings.HasSuffix(stem, marker) || strings.Contains(stem, marker+"-") || strings.Contains(stem, marker+"_") {
+			return true
+		}
+	}
+	return false
+}
+
+func assetNames(assets []ghAsset) string {
+	names := make([]string, 0, len(assets))
+	for _, a := range assets {
+		names = append(names, a.Name)
+	}
+	return strings.Join(names, ", ")
+}
+
+func pickZipAsset(assets []ghAsset, pattern string) (ghAsset, error) {
+	pat := strings.TrimSpace(pattern)
+	if pat != "" {
+		lowerPat := strings.ToLower(pat)
+		var matches []ghAsset
+		for _, a := range assets {
+			lowerName := strings.ToLower(a.Name)
+			if lowerName == lowerPat {
+				return a, nil
+			}
+			if ok, err := path.Match(lowerPat, lowerName); err == nil && ok {
+				matches = append(matches, a)
+			}
+		}
+		if len(matches) == 1 {
+			return matches[0], nil
+		}
+		if len(matches) == 0 {
+			return ghAsset{}, fmt.Errorf("no release asset matched runtime.asset %q (available: %s)", pat, assetNames(assets))
+		}
+		return ghAsset{}, fmt.Errorf("multiple release assets matched runtime.asset %q (%s); refine the pattern", pat, assetNames(matches))
+	}
+
+	var candidates []ghAsset
+	for _, a := range assets {
 		lower := strings.ToLower(a.Name)
-		if !strings.HasSuffix(lower, ".zip") {
+		if !strings.HasSuffix(lower, ".zip") || isExcludedArchiveName(lower) {
 			continue
 		}
-		if strings.Contains(lower, "portable") {
-			return a, true
-		}
-		if fallback == nil {
-			fallback = &assets[i]
+		candidates = append(candidates, a)
+	}
+	if len(candidates) == 0 {
+		return ghAsset{}, fmt.Errorf("no runtime .zip asset found (available: %s)", assetNames(assets))
+	}
+	if len(candidates) == 1 {
+		return candidates[0], nil
+	}
+
+	var portable []ghAsset
+	for _, a := range candidates {
+		if strings.Contains(strings.ToLower(a.Name), "portable") {
+			portable = append(portable, a)
 		}
 	}
-	if fallback != nil {
-		return *fallback, true
+	if len(portable) == 1 {
+		return portable[0], nil
 	}
-	return ghAsset{}, false
+	return ghAsset{}, fmt.Errorf("multiple candidate .zip assets found (%s); set runtime.asset in vm.yaml to choose one explicitly", assetNames(candidates))
 }
 
 func parseSHA256Hex(raw string) (string, bool) {

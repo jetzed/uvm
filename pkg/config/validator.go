@@ -2,6 +2,7 @@ package config
 
 import (
 	"fmt"
+	"path"
 	"regexp"
 	"strings"
 )
@@ -61,6 +62,22 @@ func ParseRepoFlavor(flavor string) (string, string, error) {
 	return parts[0], parts[1], nil
 }
 
+// ValidateAssetPattern checks that an optional runtime.asset selector is a safe
+// filename or glob pattern without directory traversal or path separators.
+func ValidateAssetPattern(pattern string) error {
+	p := strings.TrimSpace(pattern)
+	if p == "" {
+		return nil
+	}
+	if strings.ContainsAny(p, `/\`) || strings.Contains(p, "..") {
+		return fmt.Errorf("invalid runtime.asset %q: must not contain path separators or '..'", pattern)
+	}
+	if _, err := path.Match(p, "test.zip"); err != nil {
+		return fmt.Errorf("invalid runtime.asset glob %q: %w", pattern, err)
+	}
+	return nil
+}
+
 // ValidateVMConfig validates essential configuration parameters and schema v2 rules.
 func ValidateVMConfig(cfg *VMConfig) error {
 	if cfg.Version != SchemaVersion {
@@ -80,6 +97,9 @@ func ValidateVMConfig(cfg *VMConfig) error {
 			if err := ValidatePathSegment("version", cfg.Runtime.Version); err != nil {
 				return err
 			}
+		}
+		if err := ValidateAssetPattern(cfg.Runtime.Asset); err != nil {
+			return err
 		}
 	}
 

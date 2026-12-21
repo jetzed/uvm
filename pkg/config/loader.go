@@ -10,23 +10,29 @@ import (
 	"gopkg.in/yaml.v3"
 )
 
-// LoadVMConfig reads and parses a vm.yaml configuration file from disk.
+// LoadVMConfig reads and parses a vm.yaml configuration file from disk with strict validation.
 func LoadVMConfig(filePath string) (*VMConfig, error) {
+	cfg, err := LoadVMConfigRaw(filePath)
+	if err != nil {
+		return nil, err
+	}
+	ApplyDefaults(cfg)
+	if err := ValidateVMConfig(cfg); err != nil {
+		return nil, fmt.Errorf("invalid vm config in %s: %w", filePath, err)
+	}
+	return cfg, nil
+}
+
+// LoadVMConfigRaw reads and unmarshals vm.yaml without applying defaults or validating runtime presence.
+func LoadVMConfigRaw(filePath string) (*VMConfig, error) {
 	data, err := os.ReadFile(filePath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read vm config at %s: %w", filePath, err)
 	}
-
 	var cfg VMConfig
 	if err := yaml.Unmarshal(data, &cfg); err != nil {
 		return nil, fmt.Errorf("failed to parse YAML in %s: %w", filePath, err)
 	}
-
-	ApplyDefaults(&cfg)
-	if err := ValidateVMConfig(&cfg); err != nil {
-		return nil, fmt.Errorf("invalid vm config in %s: %w", filePath, err)
-	}
-
 	return &cfg, nil
 }
 

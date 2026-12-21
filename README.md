@@ -36,11 +36,15 @@ uvm setup
 # Verify host hypervisor (WHPX / KVM / HVF) and isolated runtime store
 uvm doctor
 
-# Create a minimal schema v2 VM bundle (optionally specify runtime repo & tag)
-uvm create my-vm --runtime omacom/try-omarchy-windows --runtime-version v1.0.0
+# Create a minimal schema v2 VM bundle (optionally specify runtime repo, tag, and asset glob)
+uvm create my-vm --runtime omacom/try-omarchy-windows --runtime-version v1.0.0 --runtime-asset "winq-emu-*-portable.zip"
 
-# Preview compiled QEMU arguments without creating disks or launching
+# Preview compiled QEMU arguments (accepts VM name, directory, or direct path to vm.yaml)
 uvm start my-vm --dry-run
+uvm start ./vm.yaml --runtime-dir ./runtimes --dry-run
+
+# Print machine-readable JSON Schema v2 offline (for editors and AI tools)
+uvm schema
 
 # Launch VM (first real start creates disk.qcow2 & copies UEFI NVRAM if missing)
 uvm start my-vm

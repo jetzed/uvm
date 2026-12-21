@@ -5,6 +5,7 @@ import (
 	"math/rand"
 	"net"
 	"os"
+	"os/exec"
 	"path/filepath"
 	"runtime"
 	"strconv"
@@ -67,7 +68,49 @@ func ResolveRuntimeDir(runtimesBase, flavor, version string) (string, error) {
 // ResolveEnvironment locates emulator binaries strictly via explicit runtime.executable
 // or the isolated <runtimes>/<owner>/<repo>/<version> store (no PATH or flat-folder fallback).
 func ResolveEnvironment(cfg *config.VMConfig) (*Environment, error) {
-	return resolveEnvironmentIn(cfg, config.GetStandardPaths().Runtimes)
+	return ResolveEnvironmentIn(cfg, config.GetStandardPaths().Runtimes)
+}
+
+// ResolveEnvironmentIn resolves emulator binaries using an explicit runtimesBase directory
+// (used for portable --runtime-dir overrides).
+func ResolveEnvironmentIn(cfg *config.VMConfig, runtimesBase string) (*Environment, error) {
+	return resolveEnvironmentIn(cfg, runtimesBase)
+}
+
+func findQemuEnvInDir(runtimeDir, arch string) *Environment {
+	if arch == "" {
+		arch = "x86_64"
+	}
+	qemuBin := "qemu-system-" + arch
+	candidates := []string{
+		filepath.Join(runtimeDir, "bin", qemuBin+".exe"),
+		filepath.Join(runtimeDir, qemuBin+".exe"),
+		filepath.Join(runtimeDir, "bin", qemuBin),
+		filepath.Join(runtimeDir, qemuBin),
+	}
+	for _, cand := range candidates {
+		if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
+			return buildEnvFromBinary(cand)
+		}
+	}
+	return nil
+}
+
+// FindSystemQEMUs inspects PATH strictly for interactive user selection on TTY.
+// ResolveEnvironment and uvm doctor never call this silently.
+func FindSystemQEMUs(arch string) []string {
+	if arch == "" {
+		arch = "x86_64"
+	}
+	binName := "qemu-system-" + arch
+	if runtime.GOOS == "windows" {
+		binName += ".exe"
+	}
+	p, err := exec.LookPath(binName)
+	if err != nil || p == "" {
+		return nil
+	}
+	return []string{p}
 }
 
 func resolveEnvironmentIn(cfg *config.VMConfig, runtimesBase string) (*Environment, error) {
@@ -84,28 +127,13 @@ func resolveEnvironmentIn(cfg *config.VMConfig, runtimesBase string) (*Environme
 	}
 
 	// 2. Strict repo-scoped isolated runtime store (<runtimes>/<owner>/<repo>/<version>)
-	arch := cfg.Machine.Arch
-	if arch == "" {
-		arch = "x86_64"
-	}
-	qemuBin := "qemu-system-" + arch
-
 	runtimeDir, err := ResolveRuntimeDir(runtimesBase, cfg.Runtime.Flavor, cfg.Runtime.Version)
 	if err != nil {
 		return nil, err
 	}
 
-	candidates := []string{
-		filepath.Join(runtimeDir, "bin", qemuBin+".exe"),
-		filepath.Join(runtimeDir, qemuBin+".exe"),
-		filepath.Join(runtimeDir, "bin", qemuBin),
-		filepath.Join(runtimeDir, qemuBin),
-	}
-
-	for _, cand := range candidates {
-		if fi, err := os.Stat(cand); err == nil && !fi.IsDir() {
-			return buildEnvFromBinary(cand), nil
-		}
+	if env := findQemuEnvInDir(runtimeDir, cfg.Machine.Arch); env != nil {
+		return env, nil
 	}
 
 	return nil, fmt.Errorf("emulator runtime not found for %s@%s at %s",

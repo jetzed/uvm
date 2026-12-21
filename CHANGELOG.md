@@ -8,6 +8,9 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [Unreleased]
 
 - **Added:**
+  - Optional `runtime.asset` (exact filename or glob), safe non-source `.zip` selection with explicit ambiguity errors, per-runtime `.uvm-meta.json` provenance files, and SHA-256 deduplication across releases (`pkg/runtime/meta.go`, ADR-0010).
+  - Embedded JSON Schema Draft 2020-12 (`pkg/template/vm.schema.json`) exposed offline via `uvm schema`.
+  - Portable `uvm start <path/to/vm.yaml>` and `--runtime-dir <dir>` support, lazy read-only `config.yaml` (`default_runtime`), and explicit TTY-only runtime selector with opt-in `vm.yaml` save (`cmd/uvm/interactive.go`).
   - Verified GitHub Releases runtime installer (`pkg/runtime/installer.go`) enforcing HTTPS-only redirects, fail-closed SHA-256 verification (GitHub Release asset `digest` or release checksum sidecar), zip-slip/symlink/size guards, and atomic directory swap with rollback backup, plus unit tests (`pkg/runtime/installer_test.go`).
   - Schema v2 contract validation (`config.SchemaVersion = "2"`) rejecting legacy schema `"1"`, missing runtimes, traversal segments, and invalid memory/disk sizes, formats, firmware, display, audio, pointer, keyboard, and port values.
   - Repository standards and automated gates: `AGENTS.md`, `Makefile`, `.editorconfig`, `.golangci.yml` (v2), `.githooks/`, `.github/dependabot.yml`, `.github/workflows/security-posture.yml`, tag-parity check in CI, and ADR-0006 through ADR-0008.

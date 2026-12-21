@@ -1,7 +1,8 @@
 # UVM Minimal Fallback Configuration (Schema v2)
 # Neutral, OS-agnostic baseline embedded per ADR-0001.
 # Customize hardware, acceleration, graphics, ISOs, and port forwards directly in this file.
-# Full schema reference: docs/specification.md
+# Full machine-readable schema (for editors & AI tools): run `uvm schema`
+# Full documentation: docs/specification.md
 
 version: "2"
 name: "my-vm"

@@ -297,3 +297,117 @@ func TestAtomicReplaceDirReplacesAndCleansBackup(t *testing.T) {
 		t.Errorf("expected backup cleaned up leaving 1 dir, found %d", len(entries))
 	}
 }
+
+func TestPickZipAssetExcludesSourcesAndRejectsAmbiguity(t *testing.T) {
+	assets := []ghAsset{
+		{Name: "winq-emu-alpha10-source.zip"},
+		{Name: "winq-emu-alpha10-portable.zip"},
+	}
+	got, err := pickZipAsset(assets, "")
+	if err != nil || got.Name != "winq-emu-alpha10-portable.zip" {
+		t.Fatalf("expected portable zip skipping source.zip, got (%+v, %v)", got, err)
+	}
+
+	// Single non-source zip without "portable" still works cleanly.
+	single, err := pickZipAsset([]ghAsset{{Name: "emu-source.zip"}, {Name: "emu-v2.zip"}}, "")
+	if err != nil || single.Name != "emu-v2.zip" {
+		t.Fatalf("expected single runtime zip emu-v2.zip, got (%+v, %v)", single, err)
+	}
+
+	// Two ambiguous portable zips must fail loudly instead of guessing.
+	ambig := []ghAsset{
+		{Name: "emu-x64-portable.zip"},
+		{Name: "emu-arm64-portable.zip"},
+	}
+	if _, err := pickZipAsset(ambig, ""); err == nil || !strings.Contains(err.Error(), "runtime.asset") {
+		t.Fatalf("expected explicit ambiguity error mentioning runtime.asset, got %v", err)
+	}
+
+	// Explicit glob pattern resolves the ambiguity.
+	picked, err := pickZipAsset(ambig, "*arm64*")
+	if err != nil || picked.Name != "emu-arm64-portable.zip" {
+		t.Fatalf("expected glob match emu-arm64-portable.zip, got (%+v, %v)", picked, err)
+	}
+
+	// Only source zips available must fail.
+	if _, err := pickZipAsset([]ghAsset{{Name: "app-source.zip"}}, ""); err == nil {
+		t.Errorf("expected error when only source.zip exists")
+	}
+}
+
+func TestEnsureRuntimeDeduplicatesBySHA256AcrossReleases(t *testing.T) {
+	zipData := buildTestZip(t, []struct {
+		name string
+		body string
+		mode os.FileMode
+	}{{name: testQemuName(), body: "fake-qemu", mode: 0755}})
+	digest := "sha256:" + sha256Hex(zipData)
+
+	var downloadHits int
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/owner/repo/releases/tags/v1.0.0":
+			_ = json.NewEncoder(w).Encode(ghRelease{
+				TagName: "v1.0.0",
+				Assets: []ghAsset{{
+					Name:               "winq-emu-alpha10-portable.zip",
+					BrowserDownloadURL: "http://" + r.Host + "/dl/emu.zip",
+					Size:               int64(len(zipData)),
+					Digest:             digest,
+				}},
+			})
+		case "/repos/owner/repo/releases/tags/v1.1.0":
+			_ = json.NewEncoder(w).Encode(ghRelease{
+				TagName: "v1.1.0",
+				Assets: []ghAsset{{
+					Name:               "winq-emu-alpha10-portable.zip",
+					BrowserDownloadURL: "http://" + r.Host + "/dl/emu.zip",
+					Size:               int64(len(zipData)),
+					Digest:             digest,
+				}},
+			})
+		case "/dl/emu.zip":
+			downloadHits++
+			_, _ = w.Write(zipData)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	runtimes := t.TempDir()
+	opts := installerOptions{
+		apiBase:      srv.URL,
+		runtimesBase: runtimes,
+		client:       srv.Client(),
+		requireHTTPS: false,
+	}
+
+	cfg1 := &config.VMConfig{
+		Machine: config.MachineConfig{Arch: "x86_64"},
+		Runtime: config.RuntimeConfig{Flavor: "owner/repo", Version: "v1.0.0"},
+	}
+	if _, err := ensureRuntimeWithOptions(cfg1, opts); err != nil {
+		t.Fatalf("v1.0.0 install failed: %v", err)
+	}
+	meta, err := ReadRuntimeMeta(filepath.Join(runtimes, "owner", "repo", "v1.0.0"))
+	if err != nil || meta == nil || meta.SHA256 != sha256Hex(zipData) || meta.Asset != "winq-emu-alpha10-portable.zip" {
+		t.Fatalf("unexpected .uvm-meta.json: (%+v, %v)", meta, err)
+	}
+
+	// v1.1.0 carries the identical SHA-256 archive: must reuse v1.0.0 without downloading again.
+	cfg2 := &config.VMConfig{
+		Machine: config.MachineConfig{Arch: "x86_64"},
+		Runtime: config.RuntimeConfig{Flavor: "owner/repo", Version: "v1.1.0"},
+	}
+	env2, err := ensureRuntimeWithOptions(cfg2, opts)
+	if err != nil {
+		t.Fatalf("v1.1.0 dedup failed: %v", err)
+	}
+	if downloadHits != 1 {
+		t.Errorf("expected 1 total download due to SHA-256 dedup, got %d", downloadHits)
+	}
+	if !strings.Contains(env2.QemuExe, filepath.Join("owner", "repo", "v1.0.0")) {
+		t.Errorf("expected reused v1.0.0 path, got %s", env2.QemuExe)
+	}
+}

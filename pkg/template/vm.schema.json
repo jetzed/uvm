@@ -1,0 +1,208 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "UVM Virtual Machine Configuration (Schema v2)",
+  "description": "Declarative vm.yaml contract for UVM. Run `uvm schema` to inspect offline.",
+  "type": "object",
+  "required": ["version", "name"],
+  "additionalProperties": false,
+  "properties": {
+    "version": {
+      "const": "2",
+      "description": "Schema contract version (independent of CLI SemVer)."
+    },
+    "name": {
+      "type": "string",
+      "pattern": "^[a-zA-Z0-9][a-zA-Z0-9_-]{0,62}$",
+      "description": "Safe machine identifier (1-63 ASCII alphanumeric, hyphens, or underscores)."
+    },
+    "process_name": { "type": "string" },
+    "os": {
+      "type": "string",
+      "description": "Informational label only; never drives engine defaults."
+    },
+    "machine": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "arch": { "type": "string", "examples": ["x86_64", "aarch64"] },
+        "chipset": { "type": "string", "examples": ["q35", "pc", "virt"] },
+        "rtc_base": { "type": "string", "enum": ["utc", "localtime"] },
+        "boot_menu": { "type": "boolean" },
+        "no_reboot": { "type": "boolean" },
+        "disable_sleep": { "type": "boolean" }
+      }
+    },
+    "runtime": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "flavor": {
+          "type": "string",
+          "description": "Explicit GitHub repository reference 'owner/repo'."
+        },
+        "version": {
+          "type": "string",
+          "description": "Release tag (or 'latest')."
+        },
+        "asset": {
+          "type": "string",
+          "description": "Optional exact asset filename or glob pattern (e.g. 'winq-emu-*-portable.zip')."
+        },
+        "executable": {
+          "type": "string",
+          "description": "Optional explicit path to qemu-system-* executable."
+        }
+      }
+    },
+    "hardware": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "cpu": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "cores": { "type": "integer", "minimum": 1 },
+            "sockets": { "type": "integer", "minimum": 1 },
+            "threads": { "type": "integer", "minimum": 1 },
+            "model": { "type": "string" }
+          }
+        },
+        "memory": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "size": { "type": "string", "pattern": "^[1-9][0-9]*[KMGTPBkmgtpb]?$" },
+            "balloon": { "type": "boolean" },
+            "free_page_reporting": { "type": "boolean" }
+          }
+        }
+      }
+    },
+    "acceleration": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "type": "string", "enum": ["raw-native", "hyperv-safe", "hyperv-perf", "tcg"] },
+        "backend": { "type": "string", "enum": ["auto", "whpx", "kvm", "hvf", "tcg"] },
+        "kernel_irqchip": { "type": "string", "enum": ["", "on", "off", "split"] },
+        "cpu_flags": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "graphics": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "type": "string", "enum": ["venus-3d", "virgl-3d", "virtio-2d", "vga", "headless"] },
+        "host_memory": { "type": "string" },
+        "display": { "type": "string", "enum": ["sdl", "gtk", "cocoa", "vnc", "none"] },
+        "gl": { "type": "boolean" }
+      }
+    },
+    "storage": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "disks": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["path"],
+            "additionalProperties": false,
+            "properties": {
+              "path": { "type": "string" },
+              "size": { "type": "string", "pattern": "^[1-9][0-9]*[KMGTPBkmgtpb]?$" },
+              "format": { "type": "string", "enum": ["raw", "qcow2", "vhdx", "vpc", "vmdk"] },
+              "interface": { "type": "string", "enum": ["virtio", "nvme", "ide", "scsi", "sd"] },
+              "cache": { "type": "string", "enum": ["writeback", "none", "writethrough", "unsafe"] },
+              "aio": { "type": "string", "enum": ["threads", "native"] },
+              "discard": { "type": "string", "enum": ["unmap", "ignore", "none"] }
+            }
+          }
+        },
+        "isos": { "type": "array", "items": { "type": "string" } }
+      }
+    },
+    "firmware": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "type": { "type": "string", "enum": ["uefi", "bios"] },
+        "code": { "type": "string" },
+        "vars": { "type": "string" }
+      }
+    },
+    "network": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "mode": { "type": "string", "enum": ["nat-portfwd", "nat", "isolated", "tap", "hyperv-switch", "none"] },
+        "model": { "type": "string" },
+        "ports": {
+          "type": "array",
+          "items": {
+            "type": "object",
+            "required": ["host", "guest"],
+            "additionalProperties": false,
+            "properties": {
+              "host": { "type": "integer", "minimum": 1, "maximum": 65535 },
+              "guest": { "type": "integer", "minimum": 1, "maximum": 65535 },
+              "protocol": { "type": "string", "enum": ["tcp", "udp"] }
+            }
+          }
+        },
+        "tap_interface": { "type": "string" },
+        "hyperv_switch": { "type": "string" }
+      }
+    },
+    "peripherals": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "audio": { "type": "string", "enum": ["none", "virtio", "intel-hda", "ac97"] },
+        "audio_backend": { "type": "string" },
+        "audio_rate": { "type": "integer", "minimum": 1 },
+        "enable_mic": { "type": "boolean" },
+        "pointer": { "type": "string", "enum": ["tablet-pinch", "tablet", "ps2", "none"] },
+        "keyboard": { "type": "string", "enum": ["virtio", "usb", "ps2", "none"] },
+        "shared_folder": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "host_path": { "type": "string" },
+            "tag": { "type": "string" },
+            "security_model": { "type": "string" }
+          }
+        },
+        "webcam": {
+          "type": "object",
+          "additionalProperties": false,
+          "properties": {
+            "enabled": { "type": "boolean" },
+            "usb_id": { "type": "string" }
+          }
+        },
+        "rng": { "type": "boolean" }
+      }
+    },
+    "qmp": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "host": { "type": "string" },
+        "port": { "type": "integer", "minimum": 0, "maximum": 65535 },
+        "socket": { "type": "string" }
+      }
+    },
+    "logging": {
+      "type": "object",
+      "additionalProperties": false,
+      "properties": {
+        "enabled": { "type": "boolean" },
+        "qemu_log": { "type": "string" },
+        "serial_log": { "type": "string" }
+      }
+    },
+    "extra_args": { "type": "array", "items": { "type": "string" } }
+  }
+}

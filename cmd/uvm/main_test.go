@@ -1,11 +1,14 @@
 package main
 
 import (
+	"bytes"
 	"os"
 	"path/filepath"
 	"reflect"
+	goruntime "runtime"
 	"strings"
 	"testing"
+	"uvm/pkg/config"
 )
 
 func TestSeparatePositionalAndFlags(t *testing.T) {
@@ -103,5 +106,71 @@ func TestSameFilePath(t *testing.T) {
 	}
 	if sameFilePath("/tmp/UVM", "/tmp/uvm", "linux") {
 		t.Error("expected case-sensitive mismatch on linux")
+	}
+}
+
+func TestResolveVMDirAcceptsDirectYAMLFile(t *testing.T) {
+	dir := t.TempDir()
+	cfgFile := filepath.Join(dir, "custom.yaml")
+	if err := os.WriteFile(cfgFile, []byte("version: \"2\"\n"), 0644); err != nil {
+		t.Fatal(err)
+	}
+	gotDir, gotFile, err := resolveVMDir(cfgFile)
+	if err != nil {
+		t.Fatalf("resolveVMDir(%s) failed: %v", cfgFile, err)
+	}
+	if gotDir != dir || gotFile != cfgFile {
+		t.Errorf("got (%q, %q), want (%q, %q)", gotDir, gotFile, dir, cfgFile)
+	}
+}
+
+func TestSelectRuntimeInteractiveAndUpdateYAML(t *testing.T) {
+	runtimes := t.TempDir()
+	suffix := ""
+	if goruntime.GOOS == "windows" {
+		suffix = ".exe"
+	}
+	rtBin := filepath.Join(runtimes, "omacom", "try-omarchy-windows", "v1.0.0", "bin")
+	if err := os.MkdirAll(rtBin, 0755); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.WriteFile(filepath.Join(rtBin, "qemu-system-x86_64"+suffix), []byte("qemu"), 0755); err != nil {
+		t.Fatal(err)
+	}
+
+	cfgFile := filepath.Join(t.TempDir(), "vm.yaml")
+	orig := "# top comment\nversion: \"2\"\nname: \"lab\"\nruntime:\n  flavor: \"owner/repo\"\n  version: \"latest\"\n"
+	if err := os.WriteFile(cfgFile, []byte(orig), 0644); err != nil {
+		t.Fatal(err)
+	}
+
+	cfg := &config.VMConfig{Name: "lab", Machine: config.MachineConfig{Arch: "x86_64"}}
+	var out bytes.Buffer
+
+	// Answer option 1, decline saving ("n").
+	env, rt, save, err := selectRuntimeInteractive(cfg, cfgFile, runtimes, strings.NewReader("1\nn\n"), &out)
+	if err != nil {
+		t.Fatalf("selectRuntimeInteractive failed: %v", err)
+	}
+	if env == nil || rt.Flavor != "omacom/try-omarchy-windows" || rt.Version != "v1.0.0" || save {
+		t.Fatalf("unexpected selection result: env=%+v rt=%+v save=%v", env, rt, save)
+	}
+
+	// Answer option 1, confirm saving ("y"), and verify comments stay intact.
+	out.Reset()
+	_, rt2, save2, err := selectRuntimeInteractive(cfg, cfgFile, runtimes, strings.NewReader("1\ny\n"), &out)
+	if err != nil || !save2 {
+		t.Fatalf("expected save=true, got err=%v save=%v", err, save2)
+	}
+	if err := updateVMConfigRuntime(cfgFile, rt2); err != nil {
+		t.Fatalf("updateVMConfigRuntime failed: %v", err)
+	}
+	updated, err := os.ReadFile(cfgFile)
+	if err != nil {
+		t.Fatal(err)
+	}
+	text := string(updated)
+	if !strings.Contains(text, "# top comment") || !strings.Contains(text, "omacom/try-omarchy-windows") || !strings.Contains(text, "v1.0.0") {
+		t.Errorf("unexpected updated vm.yaml:\n%s", text)
 	}
 }

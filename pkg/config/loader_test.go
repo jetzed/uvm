@@ -190,3 +190,37 @@ func TestGetStandardPathsForOS(t *testing.T) {
 		t.Errorf("unexpected Linux XDG paths: %+v", lin)
 	}
 }
+
+func TestValidateAssetPatternAndUserConfig(t *testing.T) {
+	for _, good := range []string{"", "winq-emu-alpha10-portable.zip", "winq-emu-*-portable.zip"} {
+		if err := ValidateAssetPattern(good); err != nil {
+			t.Errorf("expected ValidateAssetPattern(%q) to pass, got %v", good, err)
+		}
+	}
+	for _, bad := range []string{"../evil.zip", "dir/file.zip", `dir\file.zip`, "[unclosed"} {
+		if err := ValidateAssetPattern(bad); err == nil {
+			t.Errorf("expected ValidateAssetPattern(%q) to fail", bad)
+		}
+	}
+
+	// Missing config.yaml returns (nil, nil) and must not create the file.
+	missingPath := filepath.Join(t.TempDir(), "config.yaml")
+	uc, err := LoadUserConfig(missingPath)
+	if err != nil || uc != nil {
+		t.Fatalf("expected (nil, nil) for missing user config, got (%+v, %v)", uc, err)
+	}
+	if _, statErr := os.Stat(missingPath); !os.IsNotExist(statErr) {
+		t.Errorf("LoadUserConfig must never create config.yaml automatically")
+	}
+
+	// Valid lazy config.yaml loads cleanly.
+	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
+	body := "default_runtime:\n  flavor: \"omacom/try-omarchy-windows\"\n  version: \"v1.0.0\"\n  asset: \"winq-emu-*-portable.zip\"\n"
+	if err := os.WriteFile(cfgPath, []byte(body), 0644); err != nil {
+		t.Fatal(err)
+	}
+	uc, err = LoadUserConfig(cfgPath)
+	if err != nil || uc == nil || uc.DefaultRuntime.Flavor != "omacom/try-omarchy-windows" || uc.DefaultRuntime.Asset != "winq-emu-*-portable.zip" {
+		t.Fatalf("unexpected LoadUserConfig result: (%+v, %v)", uc, err)
+	}
+}
