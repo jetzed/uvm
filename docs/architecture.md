@@ -23,19 +23,19 @@ UVM (**Unified Virtual Machine Manager**) separates mechanism from policy and tr
 
 - **CLI Binary:** `$XDG_BIN_HOME/uvm` (default: `~/.local/bin/uvm`)
 - **Machines:** `$XDG_DATA_HOME/uvm/machines/<name>/`
-- **Runtimes:** `$XDG_DATA_HOME/uvm/runtimes/<owner>/<repo>/<version>/`
+- **Runtimes:** `$XDG_DATA_HOME/uvm/runtimes/<owner>/<repo>/<version>/<asset-stem>/`
 - **Cache:** `$XDG_CACHE_HOME/uvm/`
 
 ## 3. Go Subsystem Architecture
 
 ```text
-cmd/uvm/            # CLI routing, flag parsing, atomic self-install (`uvm setup`)
+cmd/uvm/            # CLI routing, flag parsing, atomic self-install (`uvm setup`), `runtime`/`schema` commands
 pkg/
 ├── config/         # Schema v2 types, neutral defaults, validation, ParseRepoFlavor
 ├── compiler/       # Pure vm.yaml -> QEMU CLI flag compiler (with comma escaping)
-├── runtime/        # Strict <owner>/<repo>/<version> resolver, verified installer, QMP ports
+├── runtime/        # Strict 4-level resolver, verified installer, .uvm-meta.json dedup, catalog cache, QMP ports
 ├── supervisor/     # Process launcher, lazy provisioning, ISO checks, hardened QMP client
-├── doctor/         # WHPX/KVM/HVF probes and 3-level isolated runtime discovery
-├── template/       # Single embedded minimal fallback (sample-minimal.yaml)
+├── doctor/         # WHPX/KVM/HVF probes and 4-level isolated runtime discovery
+├── template/       # Embedded minimal fallback (sample-minimal.yaml) and vm.schema.json
 └── version/        # SemVer constant matching git tags and CHANGELOG.md
 ```

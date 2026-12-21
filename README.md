@@ -1,7 +1,7 @@
 # UVM — Unified Virtual Machine Manager
 
 [![Go Version](https://img.shields.io/badge/Go-1.26%2B-blue.svg)](https://go.dev)
-[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](https://github.com)
+[![Platform](https://img.shields.io/badge/Platform-Windows%20%7C%20Linux%20%7C%20macOS-lightgrey.svg)](#standard-directory-hierarchy)
 [![License](https://img.shields.io/badge/License-Apache%202.0-green.svg)](LICENSE)
 
 > **UVM (Unified Virtual Machine Manager)** is a lightweight, cross-platform CLI tool for orchestrating QEMU-based virtual machines using declarative `vm.yaml` bundles (schema v2), isolated verified runtimes, native block-layer locking, and stateless QMP control.
@@ -24,6 +24,9 @@
 | **CLI Binary (`uvm setup`)** | `%LOCALAPPDATA%\Programs\uvm\` (`FOLDERID_UserProgramFiles`) | `$XDG_BIN_HOME` (default `~/.local/bin/`) |
 | **Runtimes** | `%LOCALAPPDATA%\uvm\runtimes\<owner>\<repo>\<version>\<asset-stem>\` | `$XDG_DATA_HOME/uvm/runtimes/<owner>/<repo>/<version>/<asset-stem>/` |
 | **Machines** | `%USERPROFILE%\uvm\machines\<vm-name>\` | `$XDG_DATA_HOME/uvm/machines/<vm-name>/` |
+| **Cache** | `%LOCALAPPDATA%\uvm\cache\` | `$XDG_CACHE_HOME/uvm/` |
+
+> **CI note:** Automated CI runs on `ubuntu-latest` and `windows-latest`; macOS (`hvf`) is supported in code but not yet exercised on a macOS runner.
 
 ---
 
@@ -95,4 +98,4 @@ make secrets
 
 ## License
 
-Licensed under the [Apache License, Version 2.0](LICENSE).
+Licensed under the [Apache License, Version 2.0](LICENSE). See [NOTICE](NOTICE) for copyright attribution.

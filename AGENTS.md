@@ -28,8 +28,8 @@ Review interval: 1 month
 - `pkg/compiler/` — pure function translating `config.VMConfig` into QEMU CLI flags.
 - `pkg/runtime/` — strict 4-level runtime resolver (`<runtimes>/<owner>/<repo>/<version>/<asset-stem>`), verified GitHub Releases installer, `.uvm-meta.json` dedup, QMP port allocation.
 - `pkg/supervisor/` — process launcher, lazy disk/NVRAM provisioning, ISO validation, QMP client (TCP/Unix, deadlines, async event skipping).
-- `pkg/doctor/` — host hypervisor probes (WHPX/KVM/HVF) and 3-level isolated runtime checks.
-- `pkg/template/` — single embedded minimal OS-agnostic fallback template (`sample-minimal.yaml`).
+- `pkg/doctor/` — host hypervisor probes (WHPX/KVM/HVF) and 4-level isolated runtime checks.
+- `pkg/template/` — single embedded minimal OS-agnostic fallback template (`sample-minimal.yaml`) and JSON Schema (`vm.schema.json`).
 - `pkg/version/` — SemVer constant matching git tags and `CHANGELOG.md`.
 - `docs/adr/` — immutable Architecture Decision Records (MADR format); supersede accepted records with a new ADR rather than editing them.
 - `docs/examples/` — external non-embedded example configs validated by tests.
@@ -63,12 +63,11 @@ Review interval: 1 month
 - **No `CODEOWNERS` yet:** awaiting explicit user-confirmed owners (never derived from git config).
 - **No containers / deployment pipelines:** N/A (single portable CLI binary).
 - **No remote template catalog downloader yet:** deferred (see `docs/templates.md`).
-- **Pending online follow-ups (ADR-0008 / ADR-0013):**
-  - Verify live raw GitHub URLs (`catalog/runtimes.json` and `vm.schema.json`) after first push to `jetzed/uvm`.
+- **No macOS CI runner yet:** CI tests `ubuntu-latest` and `windows-latest` (`hvf` probe and XDG paths are unit-tested cross-platform).
 
 ## 7. Standards Review Procedure
 
-Re-verify every decision in [docs/adr/0008-repository-standards-and-ci-gates.md](docs/adr/0008-repository-standards-and-ci-gates.md) against current official upstream sources; report only meaningful changes (EOL/deprecation, successor, security, major standard shifts); apply changes only with approval via a new ADR; then update `Standards last reviewed`.
+Re-verify every decision in [docs/adr/0008-repository-standards-and-ci-gates.md](docs/adr/0008-repository-standards-and-ci-gates.md) and [docs/adr/0013-module-identity-and-default-catalog.md](docs/adr/0013-module-identity-and-default-catalog.md) against current official upstream sources; report only meaningful changes (EOL/deprecation, successor, security, major standard shifts); apply changes only with approval via a new ADR; then update `Standards last reviewed`.
 
 ## 8. Deeper Docs
 
