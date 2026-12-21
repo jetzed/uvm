@@ -87,10 +87,10 @@ func TestListRegisteredMachinesSupportsYAMLandYML(t *testing.T) {
 	root := t.TempDir()
 	for name, file := range map[string]string{"vm-one": "vm.yaml", "vm-two": "vm.yml"} {
 		dir := filepath.Join(root, name)
-		if err := os.MkdirAll(dir, 0755); err != nil {
+		if err := os.MkdirAll(dir, 0750); err != nil {
 			t.Fatal(err)
 		}
-		if err := os.WriteFile(filepath.Join(dir, file), []byte("version: \"2\"\n"), 0644); err != nil {
+		if err := os.WriteFile(filepath.Join(dir, file), []byte("version: \"2\"\n"), 0600); err != nil {
 			t.Fatal(err)
 		}
 	}
@@ -112,7 +112,7 @@ func TestSameFilePath(t *testing.T) {
 func TestResolveVMDirAcceptsDirectYAMLFile(t *testing.T) {
 	dir := t.TempDir()
 	cfgFile := filepath.Join(dir, "custom.yaml")
-	if err := os.WriteFile(cfgFile, []byte("version: \"2\"\n"), 0644); err != nil {
+	if err := os.WriteFile(cfgFile, []byte("version: \"2\"\n"), 0600); err != nil {
 		t.Fatal(err)
 	}
 	gotDir, gotFile, err := resolveVMDir(cfgFile)
@@ -131,16 +131,16 @@ func TestSelectRuntimeInteractiveAndUpdateYAML(t *testing.T) {
 		suffix = ".exe"
 	}
 	rtBin := filepath.Join(runtimes, "omacom", "try-omarchy-windows", "v1.0.0", "winq-emu-alpha10-portable", "bin")
-	if err := os.MkdirAll(rtBin, 0755); err != nil {
+	if err := os.MkdirAll(rtBin, 0750); err != nil {
 		t.Fatal(err)
 	}
-	if err := os.WriteFile(filepath.Join(rtBin, "qemu-system-x86_64"+suffix), []byte("qemu"), 0755); err != nil {
+	if err := os.WriteFile(filepath.Join(rtBin, "qemu-system-x86_64"+suffix), []byte("qemu"), 0600); err != nil {
 		t.Fatal(err)
 	}
 
 	cfgFile := filepath.Join(t.TempDir(), "vm.yaml")
 	orig := "# top comment\nversion: \"2\"\nname: \"lab\"\nruntime:\n  flavor: \"owner/repo\"\n  version: \"latest\"\n"
-	if err := os.WriteFile(cfgFile, []byte(orig), 0644); err != nil {
+	if err := os.WriteFile(cfgFile, []byte(orig), 0600); err != nil {
 		t.Fatal(err)
 	}
 

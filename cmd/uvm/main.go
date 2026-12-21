@@ -119,7 +119,7 @@ func resolveVMDir(target string) (string, string, error) {
 	}
 
 	// Check if target is a direct path to a vm.yaml file or directory
-	if fi, err := os.Stat(target); err == nil {
+	if fi, err := os.Stat(target); err == nil { //nolint:gosec // G703: direct user-supplied CLI path
 		if !fi.IsDir() {
 			absFile, err := filepath.Abs(target)
 			if err != nil {
@@ -139,9 +139,12 @@ func resolveVMDir(target string) (string, string, error) {
 	}
 
 	// Check standard machines store: %USERPROFILE%\uvm\machines\<target> (Windows) or XDG (POSIX)
+	if err := config.ValidateMachineName(target); err != nil {
+		return "", "", fmt.Errorf("machine or directory '%s' not found", target)
+	}
 	paths := config.GetStandardPaths()
 	machineDir := filepath.Join(paths.Machines, target)
-	if fi, err := os.Stat(machineDir); err == nil && fi.IsDir() {
+	if fi, err := os.Stat(machineDir); err == nil && fi.IsDir() { //nolint:gosec // G703: target validated by ValidateMachineName
 		cfgPath, err := config.FindVMConfig(machineDir)
 		if err != nil {
 			return "", "", err
@@ -479,10 +482,10 @@ func handleLogs(args []string) {
 			cfgSerial = cfg.Logging.SerialLog
 		}
 		serialFile := resolveLogPath(cfgSerial, "serial0.log")
-		data, err := os.ReadFile(serialFile)
+		data, err := os.ReadFile(serialFile) //nolint:gosec // G703: user-configured log path
 		if err != nil {
 			legacyFile := filepath.Join(vmDir, "serial.log")
-			data, err = os.ReadFile(legacyFile)
+			data, err = os.ReadFile(legacyFile) //nolint:gosec // G703: legacy log inside vmDir
 			if err != nil {
 				fmt.Printf("No guest serial console log found at %s\n", serialFile)
 				fmt.Println("[Note] Serial logging is opt-in. To enable it, set in your vm.yaml:")
@@ -502,10 +505,10 @@ func handleLogs(args []string) {
 		cfgQemu = cfg.Logging.QemuLog
 	}
 	logFile := resolveLogPath(cfgQemu, "qemu.log")
-	data, err := os.ReadFile(logFile)
+	data, err := os.ReadFile(logFile) //nolint:gosec // G703: user-configured log path
 	if err != nil {
 		legacyFile := filepath.Join(vmDir, "vm.log")
-		data, err = os.ReadFile(legacyFile)
+		data, err = os.ReadFile(legacyFile) //nolint:gosec // G703: legacy log inside vmDir
 		if err != nil {
 			fmt.Printf("No hypervisor log found at %s\n", logFile)
 			fmt.Println("[Note] Hypervisor logging is opt-in. To enable persistent logs, set in your vm.yaml:")
@@ -605,12 +608,12 @@ func handleCreate(args []string) {
 		os.Exit(1)
 	}
 
-	if err := os.MkdirAll(targetDir, 0755); err != nil {
+	if err := os.MkdirAll(targetDir, 0750); err != nil {
 		fmt.Printf("[ERROR] Failed to create machine directory: %v\n", err)
 		os.Exit(1)
 	}
 
-	if err := os.WriteFile(destPath, []byte(content), 0644); err != nil {
+	if err := os.WriteFile(destPath, []byte(content), 0600); err != nil {
 		fmt.Printf("[ERROR] Failed to write vm.yaml: %v\n", err)
 		os.Exit(1)
 	}
@@ -715,7 +718,7 @@ func handleSetup() {
 	}
 
 	binDir := resolveBinInstallDir(goruntime.GOOS)
-	if err := os.MkdirAll(binDir, 0755); err != nil {
+	if err := os.MkdirAll(binDir, 0750); err != nil {
 		fmt.Printf("[ERROR] Failed to create install directory %s: %v\n", binDir, err)
 		os.Exit(1)
 	}

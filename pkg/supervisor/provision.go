@@ -66,13 +66,21 @@ func EnsureRuntimeAssets(cfg *config.VMConfig, env *runtime.Environment, vmDir s
 	// Provision per-machine UEFI NVRAM variables file if missing locally
 	if cfg.Firmware.Type == "uefi" && cfg.Firmware.Vars != "" && cfg.Firmware.Vars != "none" && !filepath.IsAbs(cfg.Firmware.Vars) {
 		varsDest := filepath.Join(vmDir, cfg.Firmware.Vars)
-		if _, err := os.Stat(varsDest); os.IsNotExist(err) && env != nil && env.ShareDir != "" {
+		vmDirAbs, absDirErr := filepath.Abs(vmDir)
+		varsDestAbs, absDestErr := filepath.Abs(varsDest)
+		if absDirErr != nil || absDestErr != nil {
+			return fmt.Errorf("invalid UEFI NVRAM path %q", cfg.Firmware.Vars)
+		}
+		if rel, relErr := filepath.Rel(vmDirAbs, varsDestAbs); relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+			return fmt.Errorf("refusing to write UEFI NVRAM outside VM directory: %q", cfg.Firmware.Vars)
+		}
+		if _, err := os.Stat(varsDestAbs); os.IsNotExist(err) && env != nil && env.ShareDir != "" {
 			if dryRun {
 				fmt.Printf("[DRY-RUN] Note: UEFI NVRAM '%s' will be initialized from runtime assets on first start.\n", cfg.Firmware.Vars)
 				return nil
 			}
 			candidates := []string{
-				filepath.Join(env.ShareDir, filepath.Base(varsDest)),
+				filepath.Join(env.ShareDir, filepath.Base(varsDestAbs)),
 			}
 			if cfg.Machine.Arch == "aarch64" {
 				candidates = append(candidates,
@@ -88,8 +96,8 @@ func EnsureRuntimeAssets(cfg *config.VMConfig, env *runtime.Environment, vmDir s
 			}
 			for _, src := range candidates {
 				if data, err := os.ReadFile(src); err == nil {
-					if writeErr := os.WriteFile(varsDest, data, 0600); writeErr != nil {
-						return fmt.Errorf("failed to initialize UEFI NVRAM at '%s': %w", varsDest, writeErr)
+					if writeErr := os.WriteFile(varsDestAbs, data, 0600); writeErr != nil { //nolint:gosec // G703: containment inside vmDir enforced above via filepath.Rel
+						return fmt.Errorf("failed to initialize UEFI NVRAM at '%s': %w", varsDestAbs, writeErr)
 					}
 					fmt.Printf("[Provisioning] Initialized UEFI NVRAM: %s (from %s)\n", cfg.Firmware.Vars, filepath.Base(src))
 					break

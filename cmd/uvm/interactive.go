@@ -229,7 +229,7 @@ func selectRuntimeInteractive(
 // updateVMConfigRuntime replaces only the runtime mapping inside vm.yaml using yaml.Node
 // so unrelated keys and comments are preserved.
 func updateVMConfigRuntime(cfgFile string, rt config.RuntimeConfig) error {
-	data, err := os.ReadFile(cfgFile)
+	data, err := os.ReadFile(cfgFile) //nolint:gosec // G703: updating user-specified vm.yaml path
 	if err != nil {
 		return err
 	}
@@ -284,5 +284,5 @@ func updateVMConfigRuntime(cfgFile string, rt config.RuntimeConfig) error {
 	if err := enc.Close(); err != nil {
 		return err
 	}
-	return os.WriteFile(cfgFile, []byte(buf.String()), 0644)
+	return os.WriteFile(cfgFile, []byte(buf.String()), 0600)
 }
