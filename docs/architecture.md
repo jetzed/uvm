@@ -14,8 +14,8 @@ UVM (**Unified Virtual Machine Manager**) separates mechanism from policy and tr
 ### Windows (Microsoft Known Folders)
 
 - **CLI Binary (`FOLDERID_UserProgramFiles`):** `%LOCALAPPDATA%\Programs\uvm\uvm.exe`
-- **Data (`FOLDERID_LocalAppData`):**
-  - `%LOCALAPPDATA%\uvm\machines\<name>\` (`vm.yaml`, disks, NVRAM, optional logs)
+- **User-Visible Machines (ADR-0009):** `%USERPROFILE%\uvm\machines\<name>\` (`vm.yaml`, disks, NVRAM, optional logs — outside `AppData` and OneDrive-backed `Documents`)
+- **App-Managed Data (`FOLDERID_LocalAppData`):**
   - `%LOCALAPPDATA%\uvm\runtimes\<owner>\<repo>\<version>\` (isolated emulator binaries & firmware)
   - `%LOCALAPPDATA%\uvm\cache\`
 

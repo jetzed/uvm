@@ -170,3 +170,23 @@ func TestCompactYAMLSerializationOmitsEmptyOptionalFields(t *testing.T) {
 		}
 	}
 }
+
+func TestGetStandardPathsForOS(t *testing.T) {
+	win := getStandardPathsForOS("windows", `C:\Users\alice`, `C:\Users\alice\AppData\Local`, "", "")
+	if win.Machines != filepath.Join(`C:\Users\alice`, "uvm", "machines") {
+		t.Errorf("expected Windows machines under USERPROFILE\\uvm\\machines, got %q", win.Machines)
+	}
+	if win.Runtimes != filepath.Join(`C:\Users\alice\AppData\Local`, "uvm", "runtimes") {
+		t.Errorf("expected Windows runtimes under LOCALAPPDATA\\uvm\\runtimes, got %q", win.Runtimes)
+	}
+	if win.Cache != filepath.Join(`C:\Users\alice\AppData\Local`, "uvm", "cache") {
+		t.Errorf("expected Windows cache under LOCALAPPDATA\\uvm\\cache, got %q", win.Cache)
+	}
+
+	lin := getStandardPathsForOS("linux", "/home/alice", "", "/data", "/cache")
+	if lin.Machines != filepath.Join("/data", "uvm", "machines") ||
+		lin.Runtimes != filepath.Join("/data", "uvm", "runtimes") ||
+		lin.Cache != filepath.Join("/cache", "uvm") {
+		t.Errorf("unexpected Linux XDG paths: %+v", lin)
+	}
+}

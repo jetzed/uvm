@@ -16,3 +16,4 @@ We follow the [MADR (Markdown Architecture Decision Records)](https://adr.github
 | [ADR-0006](0006-repo-scoped-runtime-and-verified-downloads.md) | Repo-Scoped Runtimes, Verified Downloads, and Windows CLI Install Path | 2026-12-21 | Accepted |
 | [ADR-0007](0007-vm-yaml-schema-v2.md) | Decouple `vm.yaml` Schema v2 from CLI Version and Reaffirm Agnostic Core | 2026-12-21 | Accepted |
 | [ADR-0008](0008-repository-standards-and-ci-gates.md) | Repository Standards, Toolchain Support, and Automated CI Gates | 2026-12-21 | Accepted |
+| [ADR-0009](0009-windows-user-visible-machines-store.md) | Separate Windows User-Visible VM Store from AppData | 2026-12-21 | Accepted |

@@ -187,31 +187,40 @@ func FindVMConfig(dir string) (string, error) {
 // GetStandardPaths returns default OS directory hierarchy paths.
 func GetStandardPaths() PathsConfig {
 	home, _ := os.UserHomeDir()
-	if runtime.GOOS == "windows" {
-		localAppData := os.Getenv("LOCALAPPDATA")
+	return getStandardPathsForOS(
+		runtime.GOOS,
+		home,
+		os.Getenv("LOCALAPPDATA"),
+		os.Getenv("XDG_DATA_HOME"),
+		os.Getenv("XDG_CACHE_HOME"),
+	)
+}
+
+func getStandardPathsForOS(goos, home, localAppData, xdgDataHome, xdgCacheHome string) PathsConfig {
+	if goos == "windows" {
 		if localAppData == "" {
 			localAppData = filepath.Join(home, "AppData", "Local")
 		}
-		uvmBase := filepath.Join(localAppData, "uvm")
+		uvmAppData := filepath.Join(localAppData, "uvm")
 		return PathsConfig{
-			Machines: filepath.Join(uvmBase, "machines"),
-			Runtimes: filepath.Join(uvmBase, "runtimes"),
-			Cache:    filepath.Join(uvmBase, "cache"),
+			// VMs are user-owned persistent data: keep them visible outside AppData
+			// and outside OneDrive-backed Documents (ADR-0009).
+			Machines: filepath.Join(home, "uvm", "machines"),
+			Runtimes: filepath.Join(uvmAppData, "runtimes"),
+			Cache:    filepath.Join(uvmAppData, "cache"),
 		}
 	}
 
-	dataHome := os.Getenv("XDG_DATA_HOME")
-	if dataHome == "" {
-		dataHome = filepath.Join(home, ".local", "share")
+	if xdgDataHome == "" {
+		xdgDataHome = filepath.Join(home, ".local", "share")
 	}
-	cacheHome := os.Getenv("XDG_CACHE_HOME")
-	if cacheHome == "" {
-		cacheHome = filepath.Join(home, ".cache")
+	if xdgCacheHome == "" {
+		xdgCacheHome = filepath.Join(home, ".cache")
 	}
 
 	return PathsConfig{
-		Machines: filepath.Join(dataHome, "uvm", "machines"),
-		Runtimes: filepath.Join(dataHome, "uvm", "runtimes"),
-		Cache:    filepath.Join(cacheHome, "uvm"),
+		Machines: filepath.Join(xdgDataHome, "uvm", "machines"),
+		Runtimes: filepath.Join(xdgDataHome, "uvm", "runtimes"),
+		Cache:    filepath.Join(xdgCacheHome, "uvm"),
 	}
 }

@@ -23,7 +23,7 @@
 | :-------- | :------ | :------------ |
 | **CLI Binary (`uvm setup`)** | `%LOCALAPPDATA%\Programs\uvm\` (`FOLDERID_UserProgramFiles`) | `$XDG_BIN_HOME` (default `~/.local/bin/`) |
 | **Runtimes** | `%LOCALAPPDATA%\uvm\runtimes\<owner>\<repo>\<version>\` | `$XDG_DATA_HOME/uvm/runtimes/<owner>/<repo>/<version>/` |
-| **Machines** | `%LOCALAPPDATA%\uvm\machines\<vm-name>\` | `$XDG_DATA_HOME/uvm/machines/<vm-name>/` |
+| **Machines** | `%USERPROFILE%\uvm\machines\<vm-name>\` | `$XDG_DATA_HOME/uvm/machines/<vm-name>/` |
 
 ---
 
@@ -37,7 +37,7 @@ uvm setup
 uvm doctor
 
 # Create a minimal schema v2 VM bundle (optionally specify runtime repo & tag)
-uvm create my-vm --runtime cmspam/winq-emu --runtime-version latest
+uvm create my-vm --runtime omacom/try-omarchy-windows --runtime-version v1.0.0
 
 # Preview compiled QEMU arguments without creating disks or launching
 uvm start my-vm --dry-run

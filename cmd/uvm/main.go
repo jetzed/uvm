@@ -121,7 +121,7 @@ func resolveVMDir(target string) (string, string, error) {
 		return absDir, cfgPath, nil
 	}
 
-	// Check standard machines store: %LOCALAPPDATA%\uvm\machines\<target>
+	// Check standard machines store: %USERPROFILE%\uvm\machines\<target> (Windows) or XDG (POSIX)
 	paths := config.GetStandardPaths()
 	machineDir := filepath.Join(paths.Machines, target)
 	if fi, err := os.Stat(machineDir); err == nil && fi.IsDir() {

@@ -37,7 +37,7 @@ Review interval: 1 month
 ## 3. Invariants (Never Violate)
 
 - **Never** commit secrets, keys, state files, VM images, logs, `.pid`, or `.lock` files.
-- **Never** edit accepted ADRs (`0001`–`0008`); supersede with a new numbered ADR.
+- **Never** edit accepted ADRs (`0001`–`0009`); supersede with a new numbered ADR.
 - **Never** introduce OS-specific presets or hardcoded guest service ports into Go code or `pkg/template/sample-minimal.yaml` (ADR-0001, ADR-0005, ADR-0007).
 - **Never** fall back to flat `<flavor>-<version>` folders or system `PATH` when locating QEMU or `qemu-img` (ADR-0006).
 - **Never** extract downloaded runtime archives without verified SHA-256 checksums, HTTPS-only redirects, zip-slip/symlink/size guards, and atomic directory swap (ADR-0006).

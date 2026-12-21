@@ -15,6 +15,8 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
   - **Breaking:** `runtime.flavor` now strictly requires `owner/repo` stored under `<runtimes>/<owner>/<repo>/<version>/`; flat-folder and system `PATH` fallbacks were removed from both `pkg/runtime` and `pkg/doctor` (ADR-0006).
   - **Breaking:** `vm.yaml` schema bumped to `"2"` independently from CLI SemVer; `uvm create` now requires `<name>` and uses `--runtime` / `--runtime-version` / `-f` with zero hardcoded OS profiles or service ports (ADR-0001, ADR-0005, ADR-0007).
   - Windows `uvm setup` install path moved to `%LOCALAPPDATA%\Programs\uvm\` (`FOLDERID_UserProgramFiles`), with atomic binary replacement and environment-variable-based user `PATH` registration.
+  - Windows default VM store moved to `%USERPROFILE%\uvm\machines\` (visible user data outside `AppData` and OneDrive-backed `Documents`; see ADR-0009), keeping runtimes and cache under `%LOCALAPPDATA%\uvm\`.
+  - Updated `docs/examples/*.yaml` and README quick-start runtime reference from `cmspam/winq-emu` (which only ships `.exe` installers) to `omacom/try-omarchy-windows@v1.0.0` (which ships `winq-emu-alpha10-portable.zip` + SHA-256).
   - Upgraded Go toolchain baseline to `1.26` (`go.mod`) and CI matrix to `1.26`/`1.27` with hardened least-privilege workflows.
 - **Fixed:**
   - QMP client (`pkg/supervisor/qmp.go`) now sets read/write deadlines and skips asynchronous QMP `event` frames while waiting for command replies.

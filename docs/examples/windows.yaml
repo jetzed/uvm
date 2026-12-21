@@ -12,8 +12,9 @@ machine:
   rtc_base: "localtime"
 
 runtime:
-  flavor: "cmspam/winq-emu" # Replace with your target GitHub emulator repository (owner/repo)
-  version: "latest"
+  # Publishes portable .zip + SHA-256 digests (unlike cmspam/winq-emu which ships Setup.exe installers).
+  flavor: "omacom/try-omarchy-windows"
+  version: "v1.0.0"
 
 hardware:
   cpu:
