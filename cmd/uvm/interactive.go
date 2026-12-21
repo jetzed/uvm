@@ -284,5 +284,5 @@ func updateVMConfigRuntime(cfgFile string, rt config.RuntimeConfig) error {
 	if err := enc.Close(); err != nil {
 		return err
 	}
-	return os.WriteFile(cfgFile, []byte(buf.String()), 0600)
+	return os.WriteFile(cfgFile, []byte(buf.String()), 0600) //nolint:gosec // G703: updating user-specified vm.yaml path after explicit confirmation
 }
