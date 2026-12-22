@@ -63,6 +63,7 @@ Review interval: 1 month
 - **CODEOWNERS:** `.github/CODEOWNERS` assigns repository and control-plane ownership to `@jetzed/maintainers`.
 - **No containers / deployment pipelines:** N/A (single portable CLI binary).
 - **No remote template catalog downloader yet:** deferred (see `docs/templates.md`).
+- **Non-blocking `macos-latest` CI job:** `Build & Test (macos-latest / Go 1.27)` runs as informational only (not required on `protect-main`) due to runner queue timeouts and no current macOS priority; do not make it required without approval.
 
 ## 7. Standards Review Procedure
 
