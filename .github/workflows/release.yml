@@ -141,7 +141,22 @@ jobs:
             fi
           done
 
-          (cd dist && sha256sum uvm-*.zip uvm-*.tar.gz > SHA256SUMS)
+          ls -lh dist/
+
+      - name: Generate SPDX JSON SBOM
+        uses: anchore/sbom-action@dfcb83b97731532d72be422cbc51ee64adb6fd56 # v0.24.4
+        with:
+          path: .
+          format: spdx-json
+          output-file: dist/uvm-${{ steps.meta.outputs.tag }}.spdx.json
+          upload-artifact: "false"
+          upload-release-assets: "false"
+
+      - name: Generate SHA256SUMS
+        shell: bash
+        run: |
+          set -euo pipefail
+          (cd dist && sha256sum uvm-*.zip uvm-*.tar.gz uvm-*.spdx.json > SHA256SUMS)
           ls -lh dist/
           cat dist/SHA256SUMS
 
