@@ -5,6 +5,19 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.10.0] - 2026-12-22
+
+- **Added:**
+  - Support for `.tar.gz` and `.tgz` portable runtime archives in `pkg/runtime/` (stdlib `archive/tar` and `compress/gzip`) with full ADR-0006 guards: SHA-256 verification, entry/byte caps, traversal and symlink/hardlink rejection, atomic directory swap, and shared archive matching in catalog refresh.
+  - Cross-platform GitHub Actions release workflow (`.github/workflows/release.yml`) publishing 6 pure-Go archives (`windows`/`linux`/`darwin` × `amd64`/`arm64`), `SHA256SUMS`, an SPDX JSON SBOM (`anchore/sbom-action`), and GitHub build provenance attestations (`actions/attest-build-provenance`).
+  - `.github/CODEOWNERS` assigning repository and control-plane ownership to `@jetzed/maintainers`.
+  - Additional CI gates: `Lint (windows-latest)`, `Validate Workflows & Docs` (SHA-256-verified `actionlint` + cross-platform `scripts/mdlinkcheck`), and informational `macos-latest` (Go `1.27`) build/test coverage; wired `docs-check` and `workflows-check` into `Makefile`.
+  - Offline `uvm schema` and specification link tip printed by `uvm create` for editors and AI tools.
+  - Expanded `cmd/uvm` unit tests (`cmd/uvm/commands_test.go`, raising coverage from `18.1%` to `26.8%`).
+- **Fixed:**
+  - Annotated the two Win32 `WHvGetCapability` `unsafe.Pointer` arguments in `pkg/doctor/whpx_windows.go` for `gosec G103` (caught by Windows `golangci-lint v2.16.0`).
+  - Synced `README.md`, `AGENTS.md`, `docs/specification.md`, and `docs/implementation-plan.md` with `.tar.gz`/`.tgz` support, `CODEOWNERS`, SBOM, and new CI gates.
+
 ## [0.9.1] - 2026-12-22
 
 - **Fixed:**
