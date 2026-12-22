@@ -96,7 +96,12 @@
         "mode": { "type": "string", "enum": ["venus-3d", "virgl-3d", "virtio-2d", "vga", "headless"] },
         "host_memory": { "type": "string" },
         "display": { "type": "string", "enum": ["sdl", "gtk", "cocoa", "vnc", "none"] },
-        "gl": { "type": "boolean" }
+        "gl": { "type": "boolean" },
+        "gpu_preference": {
+          "type": "string",
+          "enum": ["system", "auto", "high-performance", "power-saving"],
+          "description": "Per-VM Vulkan GPU selection via VK_DRIVER_FILES (auto picks high-performance on AC and power-saving on battery)."
+        }
       }
     },
     "storage": {

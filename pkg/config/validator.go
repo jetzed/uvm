@@ -161,6 +161,17 @@ func ValidateVMConfig(cfg *VMConfig) error {
 		return fmt.Errorf("unsupported graphics display %q", cfg.Graphics.Display)
 	}
 
+	validGPUPref := map[string]bool{
+		"":                 true,
+		"system":           true,
+		"auto":             true,
+		"high-performance": true,
+		"power-saving":     true,
+	}
+	if !validGPUPref[cfg.Graphics.GPUPreference] {
+		return fmt.Errorf("unsupported graphics gpu_preference %q (supported: system, auto, high-performance, power-saving)", cfg.Graphics.GPUPreference)
+	}
+
 	validFirmware := map[string]bool{
 		"":     true,
 		"uefi": true,

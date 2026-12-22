@@ -87,10 +87,11 @@ type AccelConfig struct {
 
 // GraphicsConfig defines 2D/3D display adapters and GPU memory allocation.
 type GraphicsConfig struct {
-	Mode       string `yaml:"mode"`                  // "venus-3d", "virgl-3d", "virtio-2d", "vga", "headless"
-	HostMemory string `yaml:"host_memory,omitempty"` // Memory blob allocation (e.g. "4G", "6G")
-	Display    string `yaml:"display,omitempty"`     // "sdl", "gtk", "cocoa", "vnc", "none"
-	GL         *bool  `yaml:"gl,omitempty"`          // OpenGL / Vulkan display backend flag (auto true for 3D modes)
+	Mode          string `yaml:"mode"`                     // "venus-3d", "virgl-3d", "virtio-2d", "vga", "headless"
+	HostMemory    string `yaml:"host_memory,omitempty"`    // Memory blob allocation (e.g. "4G", "6G")
+	Display       string `yaml:"display,omitempty"`        // "sdl", "gtk", "cocoa", "vnc", "none"
+	GL            *bool  `yaml:"gl,omitempty"`             // OpenGL / Vulkan display backend flag (auto true for 3D modes)
+	GPUPreference string `yaml:"gpu_preference,omitempty"` // "system" (default), "auto" (AC/battery), "high-performance", "power-saving"
 }
 
 // StorageConfig defines virtual disks and CD-ROM drives.

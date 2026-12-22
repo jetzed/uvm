@@ -51,6 +51,7 @@ graphics:
   host_memory: "4G"     # Vulkan blob hostmem allocation (power of 2, for venus-3d)
   display: "sdl"        # Display backend: "sdl" | "gtk" | "vnc" | "none"
   gl: true              # Enable OpenGL/Vulkan display pipeline
+  gpu_preference: "system" # "system" | "auto" (AC=high-performance, battery=power-saving) | "high-performance" | "power-saving"
 
 # Storage configuration
 storage:

@@ -7,6 +7,7 @@ import (
 	"os"
 	"os/exec"
 	"path/filepath"
+	"runtime"
 	"strings"
 	"time"
 )
@@ -16,6 +17,7 @@ type LaunchOptions struct {
 	VMName     string
 	Executable string
 	Args       []string
+	Env        []string
 	WorkDir    string
 	LogFile    string // Empty if logging is disabled by config
 	GuiMode    bool
@@ -27,6 +29,9 @@ type LaunchOptions struct {
 func Launch(opts LaunchOptions) error {
 	cmd := exec.Command(opts.Executable, opts.Args...)
 	cmd.Dir = opts.WorkDir
+	if len(opts.Env) > 0 {
+		cmd.Env = mergeEnv(os.Environ(), opts.Env, runtime.GOOS == "windows")
+	}
 
 	var logWriter io.WriteCloser
 	if opts.LogFile != "" {
