@@ -5,6 +5,13 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](https://keepachangelog.com/en/1.1.0/),
 and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [Unreleased]
+
+- **Added:**
+  - Declarative `graphics.gpu_preference` (`system`, `auto`, `high-performance`, `power-saving`) selecting the host Vulkan ICD via child-process `VK_DRIVER_FILES` on Windows (zero registry modification; `auto` picks high-performance on AC and power-saving on battery via `GetSystemPowerStatus`).
+- **Changed:**
+  - Documented in `AGENTS.md` that `Build & Test (macos-latest / Go 1.27)` runs as informational only.
+
 ## [0.10.0] - 2026-12-22
 
 - **Added:**

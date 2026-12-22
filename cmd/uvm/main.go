@@ -338,14 +338,23 @@ func handleStart(args []string) {
 		os.Exit(1)
 	}
 
+	gpuSel := supervisor.ResolveGPUSelection(cfg.Graphics.GPUPreference)
+
 	if *dryRun {
 		fmt.Println("[DRY-RUN] Compiled QEMU Command:")
+		if len(gpuSel.Env) > 0 {
+			fmt.Printf("[DRY-RUN] GPU Selection (%s, power=%s): %s -> %s\n",
+				gpuSel.Resolved, gpuSel.PowerSource, gpuSel.AdapterName, strings.Join(gpuSel.Env, " "))
+		}
 		fmt.Printf("%s %s\n", targetExe, strings.Join(qemuArgs, " "))
 		return
 	}
 
 	if !*gui {
 		supervisor.PrintHardwareBanner(cfg, targetExe, qmpAddr)
+		if len(gpuSel.Env) > 0 {
+			fmt.Printf("GPU      : %s (%s, power=%s)\n", gpuSel.AdapterName, gpuSel.Resolved, gpuSel.PowerSource)
+		}
 		fmt.Printf("Starting %s VM with %s...\n", cfg.Name, filepath.Base(targetExe))
 	}
 
@@ -358,6 +367,7 @@ func handleStart(args []string) {
 		VMName:     cfg.Name,
 		Executable: targetExe,
 		Args:       qemuArgs,
+		Env:        gpuSel.Env,
 		WorkDir:    vmDir,
 		LogFile:    logTarget,
 		GuiMode:    *gui,
