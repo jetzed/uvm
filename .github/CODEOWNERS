@@ -1,0 +1,21 @@
+# Default repository ownership belongs to the Jetzed maintainers team.
+* @jetzed/maintainers
+
+# Explicit control-plane ownership
+/AGENTS.md @jetzed/maintainers
+/SECURITY.md @jetzed/maintainers
+/LICENSE @jetzed/maintainers
+/NOTICE @jetzed/maintainers
+/Makefile @jetzed/maintainers
+/go.mod @jetzed/maintainers
+/go.sum @jetzed/maintainers
+/.golangci.yml @jetzed/maintainers
+/.editorconfig @jetzed/maintainers
+/.gitattributes @jetzed/maintainers
+/.gitignore @jetzed/maintainers
+/.githooks/ @jetzed/maintainers
+/.github/ @jetzed/maintainers
+/docs/adr/ @jetzed/maintainers
+/catalog/ @jetzed/maintainers
+/pkg/template/vm.schema.json @jetzed/maintainers
+/scripts/ @jetzed/maintainers

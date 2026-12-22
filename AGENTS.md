@@ -60,7 +60,7 @@ Review interval: 1 month
 
 ## 6. Recorded Exclusions & Deferred Items
 
-- **No `CODEOWNERS` yet:** awaiting explicit user-confirmed owners (never derived from git config).
+- **CODEOWNERS:** `.github/CODEOWNERS` assigns repository and control-plane ownership to `@jetzed/maintainers`.
 - **No containers / deployment pipelines:** N/A (single portable CLI binary).
 - **No remote template catalog downloader yet:** deferred (see `docs/templates.md`).
 - **No macOS CI runner yet:** CI tests `ubuntu-latest` and `windows-latest` (`hvf` probe and XDG paths are unit-tested cross-platform).
