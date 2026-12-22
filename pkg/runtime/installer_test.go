@@ -1,8 +1,10 @@
 package runtime
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"bytes"
+	"compress/gzip"
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
@@ -303,13 +305,13 @@ func TestPickZipAssetExcludesSourcesAndRejectsAmbiguity(t *testing.T) {
 		{Name: "winq-emu-alpha10-source.zip"},
 		{Name: "winq-emu-alpha10-portable.zip"},
 	}
-	got, err := pickZipAsset(assets, "")
+	got, err := pickArchiveAsset(assets, "")
 	if err != nil || got.Name != "winq-emu-alpha10-portable.zip" {
 		t.Fatalf("expected portable zip skipping source.zip, got (%+v, %v)", got, err)
 	}
 
 	// Single non-source zip without "portable" still works cleanly.
-	single, err := pickZipAsset([]ghAsset{{Name: "emu-source.zip"}, {Name: "emu-v2.zip"}}, "")
+	single, err := pickArchiveAsset([]ghAsset{{Name: "emu-source.zip"}, {Name: "emu-v2.zip"}}, "")
 	if err != nil || single.Name != "emu-v2.zip" {
 		t.Fatalf("expected single runtime zip emu-v2.zip, got (%+v, %v)", single, err)
 	}
@@ -319,19 +321,164 @@ func TestPickZipAssetExcludesSourcesAndRejectsAmbiguity(t *testing.T) {
 		{Name: "emu-x64-portable.zip"},
 		{Name: "emu-arm64-portable.zip"},
 	}
-	if _, err := pickZipAsset(ambig, ""); err == nil || !strings.Contains(err.Error(), "runtime.asset") {
+	if _, err := pickArchiveAsset(ambig, ""); err == nil || !strings.Contains(err.Error(), "runtime.asset") {
 		t.Fatalf("expected explicit ambiguity error mentioning runtime.asset, got %v", err)
 	}
 
 	// Explicit glob pattern resolves the ambiguity.
-	picked, err := pickZipAsset(ambig, "*arm64*")
+	picked, err := pickArchiveAsset(ambig, "*arm64*")
 	if err != nil || picked.Name != "emu-arm64-portable.zip" {
 		t.Fatalf("expected glob match emu-arm64-portable.zip, got (%+v, %v)", picked, err)
 	}
 
 	// Only source zips available must fail.
-	if _, err := pickZipAsset([]ghAsset{{Name: "app-source.zip"}}, ""); err == nil {
+	if _, err := pickArchiveAsset([]ghAsset{{Name: "app-source.zip"}}, ""); err == nil {
 		t.Errorf("expected error when only source.zip exists")
+	}
+
+	// .tar.gz and .tgz runtime archives are supported while source tarballs are excluded.
+	tg, err := pickArchiveAsset([]ghAsset{{Name: "qemu-source.tar.gz"}, {Name: "qemu-linux-x86_64.tar.gz"}}, "")
+	if err != nil || tg.Name != "qemu-linux-x86_64.tar.gz" {
+		t.Fatalf("expected qemu-linux-x86_64.tar.gz, got (%+v, %v)", tg, err)
+	}
+	tgz, err := pickArchiveAsset([]ghAsset{{Name: "qemu-darwin-arm64.tgz"}}, "")
+	if err != nil || tgz.Name != "qemu-darwin-arm64.tgz" {
+		t.Fatalf("expected qemu-darwin-arm64.tgz, got (%+v, %v)", tgz, err)
+	}
+}
+
+func TestAssetStemStripsArchiveExtensions(t *testing.T) {
+	cases := map[string]string{
+		"winq-emu-alpha10-portable.zip": "winq-emu-alpha10-portable",
+		"qemu-linux-x86_64.tar.gz":      "qemu-linux-x86_64",
+		"qemu-darwin-arm64.tgz":         "qemu-darwin-arm64",
+		"custom-archive":                "custom-archive",
+	}
+	for in, want := range cases {
+		if got := AssetStem(in); got != want {
+			t.Errorf("AssetStem(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+type testTarEntry struct {
+	name     string
+	body     string
+	typeflag byte
+	linkname string
+	mode     int64
+}
+
+func buildTestTarGz(t *testing.T, entries []testTarEntry) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	gw := gzip.NewWriter(&buf)
+	tw := tar.NewWriter(gw)
+	for _, e := range entries {
+		tf := e.typeflag
+		if tf == 0 {
+			tf = tar.TypeReg
+		}
+		mode := e.mode
+		if mode == 0 {
+			mode = 0755
+		}
+		hdr := &tar.Header{
+			Name:     e.name,
+			Typeflag: tf,
+			Linkname: e.linkname,
+			Mode:     mode,
+			Size:     int64(len(e.body)),
+		}
+		if tf != tar.TypeReg {
+			hdr.Size = 0
+		}
+		if err := tw.WriteHeader(hdr); err != nil {
+			t.Fatal(err)
+		}
+		if tf == tar.TypeReg {
+			if _, err := tw.Write([]byte(e.body)); err != nil {
+				t.Fatal(err)
+			}
+		}
+	}
+	if err := tw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	if err := gw.Close(); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestEnsureRuntimeSupportsTarGz(t *testing.T) {
+	tarData := buildTestTarGz(t, []testTarEntry{{name: testQemuName(), body: "fake-qemu", typeflag: tar.TypeReg, mode: 0755}})
+	digest := "sha256:" + sha256Hex(tarData)
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		switch r.URL.Path {
+		case "/repos/owner/repo/releases/tags/v3.0.0":
+			_ = json.NewEncoder(w).Encode(ghRelease{
+				TagName: "v3.0.0",
+				Assets: []ghAsset{{
+					Name:               "emu-linux-x86_64.tar.gz",
+					BrowserDownloadURL: "http://" + r.Host + "/dl/emu-linux-x86_64.tar.gz",
+					Size:               int64(len(tarData)),
+					Digest:             digest,
+				}},
+			})
+		case "/dl/emu-linux-x86_64.tar.gz":
+			_, _ = w.Write(tarData)
+		default:
+			http.NotFound(w, r)
+		}
+	}))
+	defer srv.Close()
+
+	runtimes := t.TempDir()
+	opts := installerOptions{
+		apiBase:      srv.URL,
+		runtimesBase: runtimes,
+		client:       srv.Client(),
+		requireHTTPS: false,
+	}
+	cfg := &config.VMConfig{
+		Machine: config.MachineConfig{Arch: "x86_64"},
+		Runtime: config.RuntimeConfig{Flavor: "owner/repo", Version: "v3.0.0"},
+	}
+
+	env, err := ensureRuntimeWithOptions(cfg, opts)
+	if err != nil {
+		t.Fatalf("ensureRuntimeWithOptions(.tar.gz) failed: %v", err)
+	}
+	wantSegment := filepath.Join("owner", "repo", "v3.0.0", "emu-linux-x86_64")
+	if !strings.Contains(env.QemuExe, wantSegment) {
+		t.Errorf("expected extracted path containing %q, got %q", wantSegment, env.QemuExe)
+	}
+}
+
+func TestExtractTarGzRejectsTraversalAndLinks(t *testing.T) {
+	cases := []struct {
+		name  string
+		entry testTarEntry
+		want  string
+	}{
+		{"traversal", testTarEntry{name: "../../evil.txt", body: "boom", typeflag: tar.TypeReg, mode: 0644}, "escaping destination"},
+		{"symlink", testTarEntry{name: "sym", typeflag: tar.TypeSymlink, linkname: "/etc/passwd", mode: 0777}, "refusing link"},
+		{"hardlink", testTarEntry{name: "hard", typeflag: tar.TypeLink, linkname: "target", mode: 0644}, "refusing link"},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			data := buildTestTarGz(t, []testTarEntry{tc.entry})
+			archivePath := filepath.Join(t.TempDir(), "bad.tar.gz")
+			if err := os.WriteFile(archivePath, data, 0600); err != nil {
+				t.Fatal(err)
+			}
+			if err := extractArchive(archivePath, t.TempDir()); err == nil || !strings.Contains(err.Error(), tc.want) {
+				t.Errorf("expected error containing %q, got %v", tc.want, err)
+			}
+		})
 	}
 }
 

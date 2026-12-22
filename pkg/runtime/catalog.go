@@ -215,7 +215,7 @@ func refreshCatalogWithOptions(input CatalogRefreshInput, opts installerOptions)
 		entry.LatestTag = strings.TrimSpace(rel.TagName)
 		for _, a := range rel.Assets {
 			lower := strings.ToLower(a.Name)
-			if !strings.HasSuffix(lower, ".zip") || isExcludedArchiveName(lower) {
+			if !isSupportedRuntimeArchive(lower) || isExcludedArchiveName(lower) {
 				continue
 			}
 			sum, _ := parseSHA256Hex(a.Digest)

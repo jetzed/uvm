@@ -23,7 +23,7 @@ machine:
 runtime:
   flavor: "owner/repo"  # Required GitHub repo reference unless executable is set
   version: "latest"     # Release tag (or "latest")
-  asset: ""             # Optional exact zip filename or glob pattern (e.g. "winq-emu-*-portable.zip")
+  asset: ""             # Optional exact archive filename (.zip/.tar.gz/.tgz) or glob pattern (e.g. "winq-emu-*-portable.zip")
   executable: ""        # Optional explicit binary override
 
 # Hardware compute
