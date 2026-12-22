@@ -11,7 +11,7 @@ Review interval: 1 month
 
 - **Language / Runtime:** Go (`go 1.26` in `go.mod`; CI tests Go `1.26` and `1.27`).
 - **Task Entry Point:** `Makefile`
-  - `make check` — full local gate (`fmt-check`, `vet`, `test`, `build`).
+  - `make check` — full local gate (`fmt-check`, `vet`, `test`, `build`, `docs-check`).
   - `make fmt` / `make fmt-check` — format or check formatting with `gofmt`.
   - `make vet` — run `go vet ./...`.
   - `make lint` — run `golangci-lint run ./...` (config: `.golangci.yml`, schema v2).
@@ -55,7 +55,7 @@ Review interval: 1 month
 
 ## 5. Enforced vs. Guidance
 
-- **Mechanically enforced:** `gofmt`, `go vet`, unit tests (`-race` in POSIX CI), tag-to-`version.go`-to-`CHANGELOG.md` parity in CI, `golangci-lint` (CI), weekly `govulncheck` (CI), `.githooks/pre-commit` and `.githooks/commit-msg` (after `make install-hooks`), `gitleaks` (when installed), schema v2 & runtime path/checksum validation tests.
+- **Mechanically enforced:** `gofmt`, `go vet`, unit tests (`-race` in POSIX CI), tag-to-`version.go`-to-`CHANGELOG.md` parity in CI, `golangci-lint` (Ubuntu and Windows CI), `actionlint` (CI), Markdown link check (CI & `make docs-check`), weekly `govulncheck` (CI), `.githooks/pre-commit` and `.githooks/commit-msg` (after `make install-hooks`), `gitleaks` (when installed), schema v2 & runtime path/checksum validation tests.
 - **Guidance only:** architectural intent in prose, manual host-side GitHub settings (branch/tag protection, required checks, push protection), and code review conventions.
 
 ## 6. Recorded Exclusions & Deferred Items
@@ -63,7 +63,6 @@ Review interval: 1 month
 - **CODEOWNERS:** `.github/CODEOWNERS` assigns repository and control-plane ownership to `@jetzed/maintainers`.
 - **No containers / deployment pipelines:** N/A (single portable CLI binary).
 - **No remote template catalog downloader yet:** deferred (see `docs/templates.md`).
-- **No macOS CI runner yet:** CI tests `ubuntu-latest` and `windows-latest` (`hvf` probe and XDG paths are unit-tested cross-platform).
 
 ## 7. Standards Review Procedure
 

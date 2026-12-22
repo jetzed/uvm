@@ -26,7 +26,7 @@
 | **Machines** | `%USERPROFILE%\uvm\machines\<vm-name>\` | `$XDG_DATA_HOME/uvm/machines/<vm-name>/` |
 | **Cache** | `%LOCALAPPDATA%\uvm\cache\` | `$XDG_CACHE_HOME/uvm/` |
 
-> **CI note:** Automated CI runs on `ubuntu-latest` and `windows-latest`; macOS (`hvf`) is supported in code but not yet exercised on a macOS runner.
+> **CI note:** Automated CI runs tests on `ubuntu-latest`, `windows-latest`, and `macos-latest`, lints on both Ubuntu and Windows (`golangci-lint`), validates workflows (`actionlint`), and checks local Markdown links. Releases publish cross-platform archives, `SHA256SUMS`, an SPDX JSON SBOM, and GitHub build provenance attestations.
 
 ---
 
