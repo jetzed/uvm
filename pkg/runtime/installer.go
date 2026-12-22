@@ -1,8 +1,10 @@
 package runtime
 
 import (
+	"archive/tar"
 	"archive/zip"
 	"bufio"
+	"compress/gzip"
 	"crypto/sha256"
 	"crypto/subtle"
 	"encoding/hex"
@@ -68,8 +70,8 @@ func defaultInstallerOptions() installerOptions {
 }
 
 // EnsureRuntime resolves the runtime strictly from runtime.executable or
-// <runtimes>/<owner>/<repo>/<version>, downloading and SHA-256-verifying the
-// portable .zip archive from GitHub Releases when absent locally.
+// <runtimes>/<owner>/<repo>/<version>/<asset-stem>, downloading and SHA-256-verifying
+// the portable .zip, .tar.gz, or .tgz archive from GitHub Releases when absent locally.
 func EnsureRuntime(cfg *config.VMConfig) (*Environment, error) {
 	return ensureRuntimeWithOptions(cfg, defaultInstallerOptions())
 }
@@ -134,7 +136,7 @@ func ensureRuntimeWithOptions(cfg *config.VMConfig, opts installerOptions) (*Env
 		}
 	}
 
-	asset, err := pickZipAsset(rel.Assets, cfg.Runtime.Asset)
+	asset, err := pickArchiveAsset(rel.Assets, cfg.Runtime.Asset)
 	if err != nil {
 		return nil, fmt.Errorf("failed to select runtime archive in %s/%s@%s: %w", owner, repo, rel.TagName, err)
 	}
@@ -158,11 +160,11 @@ func ensureRuntimeWithOptions(cfg *config.VMConfig, opts installerOptions) (*Env
 	}
 
 	fmt.Printf("Downloading %s (%d bytes)...\n", asset.Name, asset.Size)
-	tmpZip, err := downloadAndVerifySHA256(opts, asset.BrowserDownloadURL, expectedSHA)
+	tmpArchive, err := downloadAndVerifySHA256(opts, asset.BrowserDownloadURL, asset.Name, expectedSHA)
 	if err != nil {
 		return nil, err
 	}
-	defer func() { _ = os.Remove(tmpZip) }()
+	defer func() { _ = os.Remove(tmpArchive) }()
 
 	parentDir := filepath.Dir(targetDir)
 	if err := os.MkdirAll(parentDir, 0750); err != nil {
@@ -172,7 +174,7 @@ func ensureRuntimeWithOptions(cfg *config.VMConfig, opts installerOptions) (*Env
 	if err != nil {
 		return nil, err
 	}
-	if err := extractZip(tmpZip, tmpDir); err != nil {
+	if err := extractArchive(tmpArchive, tmpDir); err != nil {
 		_ = os.RemoveAll(tmpDir)
 		return nil, fmt.Errorf("failed to extract %s: %w", asset.Name, err)
 	}
@@ -239,7 +241,7 @@ func fetchRelease(opts installerOptions, apiURL string) (*ghRelease, error) {
 }
 
 func isExcludedArchiveName(lowerName string) bool {
-	stem := strings.TrimSuffix(lowerName, ".zip")
+	stem := strings.ToLower(AssetStem(lowerName))
 	for _, marker := range []string{"-source", "_source", ".source", "-sources", "_sources", "-src", "_src", "-debug", "_debug", "-symbols", "_symbols"} {
 		if strings.HasSuffix(stem, marker) || strings.Contains(stem, marker+"-") || strings.Contains(stem, marker+"_") {
 			return true
@@ -256,7 +258,7 @@ func assetNames(assets []ghAsset) string {
 	return strings.Join(names, ", ")
 }
 
-func pickZipAsset(assets []ghAsset, pattern string) (ghAsset, error) {
+func pickArchiveAsset(assets []ghAsset, pattern string) (ghAsset, error) {
 	pat := strings.TrimSpace(pattern)
 	if pat != "" {
 		lowerPat := strings.ToLower(pat)
@@ -282,13 +284,13 @@ func pickZipAsset(assets []ghAsset, pattern string) (ghAsset, error) {
 	var candidates []ghAsset
 	for _, a := range assets {
 		lower := strings.ToLower(a.Name)
-		if !strings.HasSuffix(lower, ".zip") || isExcludedArchiveName(lower) {
+		if !isSupportedRuntimeArchive(lower) || isExcludedArchiveName(lower) {
 			continue
 		}
 		candidates = append(candidates, a)
 	}
 	if len(candidates) == 0 {
-		return ghAsset{}, fmt.Errorf("no runtime .zip asset found (available: %s)", assetNames(assets))
+		return ghAsset{}, fmt.Errorf("no supported runtime archive (.zip, .tar.gz, .tgz) found (available: %s)", assetNames(assets))
 	}
 	if len(candidates) == 1 {
 		return candidates[0], nil
@@ -303,7 +305,7 @@ func pickZipAsset(assets []ghAsset, pattern string) (ghAsset, error) {
 	if len(portable) == 1 {
 		return portable[0], nil
 	}
-	return ghAsset{}, fmt.Errorf("multiple candidate .zip assets found (%s); set runtime.asset in vm.yaml to choose one explicitly", assetNames(candidates))
+	return ghAsset{}, fmt.Errorf("multiple candidate runtime archives found (%s); set runtime.asset in vm.yaml to choose one explicitly", assetNames(candidates))
 }
 
 func parseSHA256Hex(raw string) (string, bool) {
@@ -387,7 +389,19 @@ func fetchChecksumFromAsset(opts installerOptions, url, assetName string) (strin
 	return "", fmt.Errorf("checksum entry for %q not found", assetName)
 }
 
-func downloadAndVerifySHA256(opts installerOptions, url, expectedSHA256 string) (string, error) {
+func archiveTempPattern(assetName string) string {
+	lower := strings.ToLower(strings.TrimSpace(assetName))
+	switch {
+	case strings.HasSuffix(lower, ".tar.gz"):
+		return "uvm-runtime-*.tar.gz"
+	case strings.HasSuffix(lower, ".tgz"):
+		return "uvm-runtime-*.tgz"
+	default:
+		return "uvm-runtime-*.zip"
+	}
+}
+
+func downloadAndVerifySHA256(opts installerOptions, url, assetName, expectedSHA256 string) (string, error) {
 	req, err := newGitHubRequest(opts, url, "application/octet-stream")
 	if err != nil {
 		return "", err
@@ -402,7 +416,7 @@ func downloadAndVerifySHA256(opts installerOptions, url, expectedSHA256 string) 
 		return "", fmt.Errorf("download failed (%s): HTTP %d", url, resp.StatusCode)
 	}
 
-	f, err := os.CreateTemp("", "uvm-runtime-*.zip")
+	f, err := os.CreateTemp("", archiveTempPattern(assetName))
 	if err != nil {
 		return "", err
 	}
@@ -458,6 +472,108 @@ func atomicReplaceDir(tmpDir, targetDir string) error {
 
 	if backupDir != "" {
 		_ = os.RemoveAll(backupDir)
+	}
+	return nil
+}
+
+func extractArchive(archivePath, destDir string) error {
+	lower := strings.ToLower(archivePath)
+	switch {
+	case strings.HasSuffix(lower, ".zip"):
+		return extractZip(archivePath, destDir)
+	case strings.HasSuffix(lower, ".tar.gz"), strings.HasSuffix(lower, ".tgz"):
+		return extractTarGz(archivePath, destDir)
+	default:
+		return fmt.Errorf("unsupported runtime archive format: %s (supported: .zip, .tar.gz, .tgz)", filepath.Base(archivePath))
+	}
+}
+
+func extractTarGz(archivePath, destDir string) error {
+	f, err := os.Open(archivePath)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = f.Close() }()
+
+	gzr, err := gzip.NewReader(f)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = gzr.Close() }()
+
+	destAbs, err := filepath.Abs(destDir)
+	if err != nil {
+		return err
+	}
+	if err := os.MkdirAll(destAbs, 0750); err != nil {
+		return err
+	}
+
+	tr := tar.NewReader(gzr)
+	var entries int
+	var totalExtracted int64
+	for {
+		hdr, err := tr.Next()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			return err
+		}
+		entries++
+		if entries > maxArchiveEntries {
+			return fmt.Errorf("archive contains too many entries (%d > %d)", entries, maxArchiveEntries)
+		}
+
+		if hdr.Typeflag == tar.TypeSymlink || hdr.Typeflag == tar.TypeLink {
+			return fmt.Errorf("refusing link entry in runtime archive: %s", hdr.Name)
+		}
+		if hdr.Typeflag != tar.TypeDir && hdr.Typeflag != tar.TypeReg {
+			return fmt.Errorf("refusing unsupported tar entry type (%d) in runtime archive: %s", hdr.Typeflag, hdr.Name)
+		}
+		if filepath.IsAbs(hdr.Name) {
+			return fmt.Errorf("refusing absolute path in runtime archive: %s", hdr.Name)
+		}
+
+		target := filepath.Join(destAbs, filepath.FromSlash(hdr.Name)) //nolint:gosec // G305: containment checked below via filepath.Rel
+		targetAbs, err := filepath.Abs(target)
+		if err != nil {
+			return err
+		}
+		rel, err := filepath.Rel(destAbs, targetAbs)
+		if err != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
+			return fmt.Errorf("invalid archive path escaping destination: %s", hdr.Name)
+		}
+
+		if hdr.Typeflag == tar.TypeDir {
+			if err := os.MkdirAll(targetAbs, 0750); err != nil {
+				return err
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(targetAbs), 0750); err != nil {
+			return err
+		}
+
+		out, err := os.OpenFile(targetAbs, os.O_CREATE|os.O_WRONLY|os.O_TRUNC, hdr.FileInfo().Mode().Perm())
+		if err != nil {
+			return err
+		}
+
+		remaining := maxExtractedBytes - totalExtracted
+		n, copyErr := io.Copy(out, io.LimitReader(tr, remaining+1))
+		closeErr := out.Close()
+		totalExtracted += n
+
+		if copyErr != nil {
+			return copyErr
+		}
+		if totalExtracted > maxExtractedBytes {
+			return fmt.Errorf("archive extraction exceeds maximum allowed size (%d bytes)", maxExtractedBytes)
+		}
+		if closeErr != nil {
+			return closeErr
+		}
 	}
 	return nil
 }

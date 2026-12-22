@@ -10,7 +10,7 @@
 
 ## Highlights
 
-- **Strict Repo-Scoped Runtimes:** Resolves emulators exclusively from `<runtimes>/<owner>/<repo>/<version>/` (or explicit `runtime.executable`), with fail-closed SHA-256 verification when fetching portable `.zip` releases from GitHub Releases over HTTPS (no flat-folder or `PATH` fallback).
+- **Strict Repo-Scoped Runtimes:** Resolves emulators exclusively from `<runtimes>/<owner>/<repo>/<version>/` (or explicit `runtime.executable`), with fail-closed SHA-256 verification when fetching portable `.zip`, `.tar.gz`, or `.tgz` releases from GitHub Releases over HTTPS (no flat-folder or `PATH` fallback).
 - **Agnostic Core Engine (ADR-0001 / ADR-0005 / ADR-0007):** Zero hardcoded OS presets or guest service ports in Go code; `uvm create` scaffolds a single neutral, embedded `sample-minimal.yaml`.
 - **Pure Stateless Bundles:** No `.lock` or `.pid` files. Concurrency safety uses QEMU's native block locking (`file.locking=on`); lifecycle status and graceful shutdown use QMP (`query-status`, `system_powerdown`).
 - **Lazy Provisioning:** Missing relative disks and per-machine UEFI NVRAM files are initialized on the first real `uvm start`, never on `--dry-run`. Configured ISOs are validated before launch.

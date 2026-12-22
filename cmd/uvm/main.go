@@ -637,6 +637,7 @@ func handleCreate(args []string) {
 	}
 	fmt.Printf("  2. Preview QEMU flags      : uvm start %s --dry-run\n", loaded.Name)
 	fmt.Printf("  3. Boot & create disk image: uvm start %s\n", loaded.Name)
+	fmt.Println("  Tip (editors & AI tools)   : run 'uvm schema' offline, or read https://github.com/jetzed/uvm/blob/main/docs/specification.md")
 }
 
 func listRegisteredMachines(machinesDir string) []struct{ name, cfgPath string } {

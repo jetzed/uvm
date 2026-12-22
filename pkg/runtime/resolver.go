@@ -41,13 +41,24 @@ func ParseRepoFlavor(flavor string) (string, string, error) {
 	return config.ParseRepoFlavor(flavor)
 }
 
+// isSupportedRuntimeArchive reports whether name uses a supported portable archive format.
+func isSupportedRuntimeArchive(name string) bool {
+	lower := strings.ToLower(strings.TrimSpace(name))
+	return strings.HasSuffix(lower, ".zip") ||
+		strings.HasSuffix(lower, ".tar.gz") ||
+		strings.HasSuffix(lower, ".tgz")
+}
+
 // AssetStem returns the directory-safe package stem from a release archive filename
-// (for example, "winq-emu-alpha10-portable.zip" -> "winq-emu-alpha10-portable").
+// (for example, "winq-emu-alpha10-portable.zip" -> "winq-emu-alpha10-portable",
+// "qemu-linux-x64.tar.gz" -> "qemu-linux-x64").
 func AssetStem(assetName string) string {
 	name := strings.TrimSpace(assetName)
 	lower := strings.ToLower(name)
-	if strings.HasSuffix(lower, ".zip") {
-		return name[:len(name)-4]
+	for _, ext := range []string{".tar.gz", ".tgz", ".zip"} {
+		if strings.HasSuffix(lower, ext) {
+			return name[:len(name)-len(ext)]
+		}
 	}
 	return name
 }
