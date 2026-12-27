@@ -100,7 +100,7 @@ FLAGS (for 'start'):
 FLAGS (for 'create'):
       --runtime <repo>         GitHub emulator repository (owner/repo)
       --runtime-version <tag>  Emulator release tag (default: latest)
-      --runtime-asset <glob>   Exact zip filename or glob pattern
+      --runtime-asset <glob>   Exact archive filename (.zip/.tar.gz/.tgz) or glob pattern
   -f, --force                  Overwrite existing vm.yaml
 `, version.Version)
 }
@@ -323,7 +323,7 @@ func handleStart(args []string) {
 	}
 
 	profileRelDir := config.ProfileDir(profile.Name)
-	if err := os.MkdirAll(filepath.Join(vmDir, profileRelDir), 0750); err != nil {
+	if err := os.MkdirAll(filepath.Join(vmDir, profileRelDir), 0750); err != nil { //nolint:gosec // G703: profileRelDir sanitized by config.ProfileDir
 		fmt.Printf("[ERROR] Failed to create profile directory: %v\n", err)
 		os.Exit(1)
 	}

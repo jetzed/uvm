@@ -94,7 +94,10 @@ func EnsureRuntimeAssets(profile *config.ProfileConfig, env *runtime.Environment
 					if mkErr := os.MkdirAll(profileDir, 0750); mkErr != nil {
 						return fmt.Errorf("failed to create profile dir '%s': %w", profileDir, mkErr)
 					}
-					if writeErr := os.WriteFile(varsDest, data, 0600); writeErr != nil {
+					if rel, relErr := filepath.Rel(vmDir, varsDest); relErr != nil || strings.HasPrefix(rel, "..") || filepath.IsAbs(rel) {
+						return fmt.Errorf("refusing to write UEFI NVRAM outside VM directory: '%s'", varsDest)
+					}
+					if writeErr := os.WriteFile(varsDest, data, 0600); writeErr != nil { //nolint:gosec // G703: varsDest verified inside vmDir via filepath.Rel
 						return fmt.Errorf("failed to initialize UEFI NVRAM at '%s': %w", varsDest, writeErr)
 					}
 					fmt.Printf("[Provisioning] Initialized UEFI NVRAM: %s (from %s)\n",

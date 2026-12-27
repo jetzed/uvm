@@ -1,6 +1,6 @@
 # UVM QEMU Flag Compiler & Hardware Specification
 
-> **CRITICAL REFERENCE:** This document contains the exact flag compilation rules previously embodied in PowerShell. Any developer or AI agent can reconstruct the entire flag generator in Go directly from this specification.
+> **Historical reference (superseded by Schema v3 / [ADR-0014](adr/0014-vm-yaml-schema-v3-profiles.md)):** Schema v3 passes raw QEMU `args[]` directly per profile. This document is kept as a practical reference for common QEMU flag patterns.
 
 ---
 

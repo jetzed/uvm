@@ -1,65 +1,47 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/jetzed/uvm/main/pkg/template/vm.schema.json
-# Minimal Windows 10/11 Example (`vm.yaml` — Schema v2)
+# Windows 10/11 Example (`vm.yaml` — Schema v3)
 # External reference example only (not embedded in the UVM binary).
 # Uses inbox drivers (NVMe + e1000e + VGA) for zero-driver installation.
-# If you attach virtio-win.iso as a second ISO, switch interface -> "virtio",
-# network.model -> "virtio-net-pci", and graphics.mode -> "virtio-2d".
 
-version: "2"
+version: "3"
 name: "windows-vm"
-os: "windows"
 
-machine:
-  rtc_base: "localtime"
-
-runtime:
-  # Publishes portable .zip + SHA-256 digests (unlike cmspam/winq-emu which ships Setup.exe installers).
-  flavor: "omacom/try-omarchy-windows"
-  version: "v1.0.0"
-
-hardware:
-  cpu:
-    cores: 2
-  memory:
-    size: "4G"
-    balloon: true
-    free_page_reporting: true
-
-acceleration:
-  mode: "hyperv-safe" # Use "raw-native" on Apple Silicon (aarch64)
-  backend: "auto"
-
-graphics:
-  mode: "vga"
-  display: "sdl"
-  gl: false
-
-storage:
-  disks:
-    - path: "disk.qcow2"
-      size: "64G"
-      format: "qcow2"
-      interface: "nvme"
-  isos: [] # e.g. ["C:\\ISO\\Win11.iso", "C:\\ISO\\virtio-win.iso"]
-
-firmware:
-  type: "uefi"
-  vars: "edk2-i386-vars.fd"
-
-network:
-  mode: "nat"
-  model: "e1000e"
-  ports: [] # Optional hostfwd mappings when mode: "nat-portfwd"
-
-peripherals:
-  audio: "intel-hda"
-  pointer: "tablet"
-  keyboard: "usb"
-  rng: true
-
-qmp:
-  host: "127.0.0.1"
-  port: 44001
-
-logging:
-  enabled: false
+profiles:
+  - name: "base"
+    default: true
+    arch: "x86_64"
+    runtime:
+      # Publishes portable .zip + SHA-256 digests.
+      flavor: "omacom/try-omarchy-windows"
+      version: "v1.0.0"
+      asset: "winq-emu-*-portable.zip"
+    disks:
+      - path: "disk.qcow2"
+        size: "64G"
+    firmware:
+      vars: "edk2-i386-vars.fd"
+    args:
+      - "-name windows-vm"
+      - "-machine q35"
+      - "-smp 4,sockets=1,cores=4,threads=1"
+      - "-m 8G"
+      - "-boot menu=on"
+      - "-no-reboot"
+      - "-global ICH9-LPC.disable_s3=1"
+      - "-global ICH9-LPC.disable_s4=1"
+      - "-rtc base=localtime"
+      - "-qmp tcp:127.0.0.1:44001,server,nowait"
+      - "-accel whpx,kernel-irqchip=off"
+      - "-cpu host,hv_relaxed,hv_spinlocks=0x1fff,hv_vapic,hv_time"
+      - "-drive file=disk.qcow2,if=none,id=disk0,format=qcow2,cache=writeback,aio=threads,discard=unmap,detect-zeroes=unmap"
+      - "-device nvme,serial=uvm-disk0,drive=disk0"
+      - "-vga std"
+      - "-display sdl"
+      - "-audiodev sdl,id=snd0,out.frequency=48000,in.voices=0"
+      - "-device intel-hda"
+      - "-device hda-output,audiodev=snd0"
+      - "-nic user,model=e1000e"
+      - "-usb"
+      - "-device usb-tablet"
+      - "-device usb-kbd"
+      - "-device virtio-rng-pci"

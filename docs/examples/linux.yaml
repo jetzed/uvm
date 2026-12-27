@@ -1,66 +1,51 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/jetzed/uvm/main/pkg/template/vm.schema.json
-# Minimal Linux Workstation Example (`vm.yaml` — Schema v2)
+# Linux Workstation Example (`vm.yaml` — Schema v3)
 # External reference example only (not embedded in the UVM binary).
-# For all optional fields (9p shared folders, webcam, raw CPU flags, UNIX QMP),
-# see docs/specification.md.
-# To run headless: set graphics.mode: "headless" and peripherals.audio: "none".
+# Profiles use CSS-style cascading inheritance via `extends`.
 
-version: "2"
+version: "3"
 name: "linux-workstation"
-os: "linux"
 
-machine:
-  rtc_base: "utc"
+profiles:
+  - name: "base"
+    default: true
+    arch: "x86_64"
+    runtime:
+      # Publishes portable .zip + SHA-256 digests.
+      flavor: "omacom/try-omarchy-windows"
+      version: "v1.0.0"
+      asset: "winq-emu-*-portable.zip"
+    disks:
+      - path: "disk.qcow2"
+        size: "40G"
+    firmware:
+      vars: "edk2-i386-vars.fd"
+    args:
+      - "-name linux-workstation"
+      - "-machine q35,hpet=off"
+      - "-smp 4,sockets=1,cores=4,threads=1"
+      - "-m 8G"
+      - "-boot menu=on"
+      - "-no-reboot"
+      - "-global ICH9-LPC.disable_s3=1"
+      - "-global ICH9-LPC.disable_s4=1"
+      - "-rtc base=utc"
+      - "-qmp tcp:127.0.0.1:44000,server,nowait"
+      - "-accel whpx"
+      - "-cpu host"
+      - "-drive file=disk.qcow2,if=virtio,format=qcow2,cache=writeback,aio=threads,discard=unmap,detect-zeroes=unmap"
+      - "-device virtio-vga-gl,blob=on,hostmem=4G,venus=on"
+      - "-display sdl,gl=on"
+      - "-audiodev sdl,id=snd0,out.frequency=48000,in.voices=0"
+      - "-device virtio-sound-pci,audiodev=snd0"
+      - "-nic user,model=virtio-net-pci"
+      - "-device virtio-tablet-pci"
+      - "-device virtio-keyboard-pci"
+      - "-device virtio-balloon-pci,free-page-reporting=on"
+      - "-device virtio-rng-pci"
 
-runtime:
-  # Publishes portable .zip + SHA-256 digests (unlike cmspam/winq-emu which ships Setup.exe installers).
-  flavor: "omacom/try-omarchy-windows"
-  version: "v1.0.0"
-
-hardware:
-  cpu:
-    cores: 2
-  memory:
-    size: "4G"
-    balloon: true
-    free_page_reporting: true
-
-acceleration:
-  mode: "raw-native"
-  backend: "auto"
-
-graphics:
-  mode: "venus-3d" # Use "virgl-3d" (Linux), "virtio-2d" (macOS), or "headless"
-  host_memory: "4G"
-  display: "sdl"
-  gl: true
-
-storage:
-  disks:
-    - path: "disk.qcow2"
-      size: "40G"
-      format: "qcow2"
-      interface: "virtio"
-  isos: [] # e.g. ["C:\\ISO\\archlinux-x86_64.iso"]
-
-firmware:
-  type: "uefi"
-  vars: "edk2-i386-vars.fd"
-
-network:
-  mode: "nat"
-  model: "virtio-net-pci"
-  ports: [] # Optional hostfwd mappings when mode: "nat-portfwd"
-
-peripherals:
-  audio: "virtio"
-  pointer: "tablet-pinch"
-  keyboard: "virtio"
-  rng: true
-
-qmp:
-  host: "127.0.0.1"
-  port: 44000
-
-logging:
-  enabled: false
+  - name: "light"
+    extends: "base"
+    args:
+      - "-smp 2,sockets=1,cores=2,threads=1"
+      - "-m 4G"

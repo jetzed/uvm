@@ -7,9 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
-- **Added:**
-  - Declarative `graphics.gpu_preference` (`system`, `auto`, `high-performance`, `power-saving`) selecting the host Vulkan ICD via child-process `VK_DRIVER_FILES` on Windows (zero registry modification; `auto` picks high-performance on AC and power-saving on battery via `GetSystemPowerStatus`).
-- **Changed:**
+- **Changed (Breaking):**
+  - Migrated `vm.yaml` contract from schema v2 to schema v3 (`profiles[]` with CSS-style `extends` inheritance, `default: true`, `arch`, `runtime`, `disks`, `firmware`, `env`, and raw QEMU `args[]`) per [ADR-0014](docs/adr/0014-vm-yaml-schema-v3-profiles.md).
+  - Simplified `pkg/compiler` to expand raw `profile.Args` directly, removing typed subsystem compiler modules (`accel.go`, `audio.go`, `display.go`, `network.go`, `peripherals.go`, `storage.go`).
+  - Isolated per-profile writable UEFI NVRAM variables under `profiles/<slug>/vars.fd` and extracted QMP endpoints from `-qmp` in `profile.Args`.
+  - Updated `pkg/template/sample-minimal.yaml`, `pkg/template/vm.schema.json`, and unit tests across `cmd/uvm` and `pkg/*` for schema v3.
   - Documented in `AGENTS.md` that `Build & Test (macos-latest / Go 1.27)` runs as informational only.
 
 ## [0.10.0] - 2026-12-22
