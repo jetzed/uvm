@@ -93,8 +93,8 @@ COMMANDS:
   list                 List registered machines in standard storage
   doctor               Validate host hypervisor and isolated runtime store
   setup [--force]      Install/upgrade running binary into standard user install dir and PATH
-  update               Refresh catalog.json and check for UVM updates (no changes)
-  upgrade [self]       Upgrade the currently running copy in place (portable or installed)
+  update               Refresh catalog.json (UVM + runtimes) without modifying binaries
+  upgrade [target]     Upgrade UVM and outdated runtimes (or pass 'self' / 'owner/repo')
   runtime <cmd>        Manage cached catalog ('update', 'list')
   schema               Print the embedded JSON Schema for vm.yaml (schema v3)
   version              Print version information
@@ -767,52 +767,157 @@ func printUpdatePlan(absExe string, plan *updater.Plan) {
 }
 
 func handleUpdate() {
-	fmt.Println("Checking UVM CLI version...")
+	fmt.Printf("Mode: %s\n", config.ExecutionMode())
+	fmt.Println("Updating unified catalog (UVM + runtimes)...")
+
+	var uvmEntry *runtime.CatalogUVMEntry
 	absExe, _, _, plan, err := resolveSelfUpdatePlan()
 	if err != nil {
 		fmt.Printf("[WARN] Could not check UVM release version: %v\n", err)
+		uvmEntry = &runtime.CatalogUVMEntry{
+			CurrentVersion: version.Version,
+			Error:          err.Error(),
+		}
 	} else {
 		printUpdatePlan(absExe, plan)
-		if plan.Action != updater.ActionNoop {
-			fmt.Println("Run 'uvm upgrade' to upgrade this copy in place.")
+		uvmEntry = &runtime.CatalogUVMEntry{
+			CurrentVersion:  plan.CurrentVersion,
+			LatestTag:       plan.LatestVersion,
+			UpdateAvailable: plan.Action != updater.ActionNoop,
 		}
 	}
 
 	fmt.Println()
-	handleRuntimeUpdate()
+	cat := refreshAndSaveCatalog(uvmEntry)
+	if cat == nil {
+		return
+	}
+
+	var upgradable int
+	if uvmEntry.UpdateAvailable {
+		upgradable++
+	}
+	for _, r := range cat.Repos {
+		if r.UpdateAvailable {
+			upgradable++
+		}
+	}
+	if upgradable > 0 {
+		fmt.Printf("\n%d upgrade(s) available. Run 'uvm upgrade' (or 'uvm upgrade --check' to preview).\n", upgradable)
+	} else {
+		fmt.Println("\nEverything is up to date.")
+	}
 }
 
 func handleUpgrade(args []string) {
 	fs := flag.NewFlagSet("upgrade", flag.ExitOnError)
-	checkOnly := fs.Bool("check", false, "Print planned action without modifying files")
+	checkOnly := fs.Bool("check", false, "Print planned upgrades without modifying files")
 	fs.BoolVar(checkOnly, "dry-run", false, "Alias for --check")
 	_ = fs.Parse(args)
 
+	target := ""
 	if fs.NArg() > 0 {
-		target := strings.ToLower(strings.TrimSpace(fs.Arg(0)))
-		if target != "self" && target != "uvm" {
-			fmt.Printf("[ERROR] Selective runtime upgrade (%q) is not yet supported; use 'uvm upgrade' or 'uvm upgrade self'.\n", fs.Arg(0))
+		target = strings.TrimSpace(fs.Arg(0))
+	}
+
+	lowerTarget := strings.ToLower(target)
+	upgradeSelfOnly := lowerTarget == "self" || lowerTarget == "uvm"
+	upgradeAll := target == "" || lowerTarget == "all"
+
+	if !upgradeAll && !upgradeSelfOnly {
+		// Selective runtime upgrade: `uvm upgrade owner/repo`
+		owner, repo, err := config.ParseRepoFlavor(target)
+		if err != nil {
+			fmt.Printf("[ERROR] Invalid upgrade target %q (use 'self', 'all', or 'owner/repo'): %v\n", target, err)
 			os.Exit(1)
 		}
-	}
-
-	absExe, _, opts, plan, err := resolveSelfUpdatePlan()
-	if err != nil {
-		fmt.Printf("[ERROR] %v\n", err)
-		os.Exit(1)
-	}
-
-	printUpdatePlan(absExe, plan)
-	if *checkOnly || plan.Action == updater.ActionNoop {
+		fullRepo := owner + "/" + repo
+		if *checkOnly {
+			fmt.Printf("[DRY-RUN] Would check and install/upgrade runtime %s@latest into %s\n", fullRepo, config.GetStandardPaths().Runtimes)
+			return
+		}
+		rtCfg := config.RuntimeConfig{Flavor: fullRepo, Version: "latest"}
+		fmt.Printf("Upgrading runtime %s to latest (SHA-256 verified)...\n", fullRepo)
+		env, err := runtime.EnsureRuntimeWithBase(rtCfg, hostQEMUArch(), config.GetStandardPaths().Runtimes)
+		if err != nil {
+			fmt.Printf("[ERROR] Runtime upgrade failed for %s: %v\n", fullRepo, err)
+			os.Exit(1)
+		}
+		fmt.Printf("Runtime %s ready: %s\n", fullRepo, env.QemuExe)
+		_ = refreshAndSaveCatalog(nil)
 		return
 	}
 
-	fmt.Printf("Downloading and verifying %s (SHA-256)...\n", plan.AssetName)
-	if err := updater.Apply(opts, plan); err != nil {
-		fmt.Printf("[ERROR] Upgrade failed: %v\n", err)
+	// 1. Check/upgrade UVM itself in place.
+	absExe, _, opts, plan, err := resolveSelfUpdatePlan()
+	if err != nil {
+		fmt.Printf("[ERROR] Failed to check UVM release: %v\n", err)
 		os.Exit(1)
 	}
-	fmt.Printf("Upgraded UVM (%s mode) at %s to %s.\n", config.ExecutionMode(), plan.InstallPath, plan.TargetVersion)
+	printUpdatePlan(absExe, plan)
+
+	if !*checkOnly && plan.Action != updater.ActionNoop {
+		fmt.Printf("Downloading and verifying %s (SHA-256)...\n", plan.AssetName)
+		if err := updater.Apply(opts, plan); err != nil {
+			fmt.Printf("[ERROR] UVM upgrade failed: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("Upgraded UVM (%s mode) at %s to %s.\n", config.ExecutionMode(), plan.InstallPath, plan.TargetVersion)
+	}
+
+	if upgradeSelfOnly {
+		return
+	}
+
+	// 2. Check/upgrade outdated installed runtimes from catalog.json.
+	catPath := runtime.CatalogPath()
+	cat, err := runtime.LoadCatalog(catPath)
+	if err != nil {
+		fmt.Printf("[WARN] Could not load %s: %v\n", catPath, err)
+		return
+	}
+	if cat == nil {
+		fmt.Println("\n[INFO] No catalog.json found yet. Run 'uvm update' first to check installed runtimes.")
+		return
+	}
+
+	var outdated []runtime.CatalogRepoEntry
+	for _, r := range cat.Repos {
+		if len(r.InstalledVersions) > 0 && r.UpdateAvailable && r.LatestTag != "" {
+			outdated = append(outdated, r)
+		}
+	}
+	if len(outdated) == 0 {
+		fmt.Println("\nAll installed runtimes are up to date.")
+		return
+	}
+
+	fmt.Printf("\nOutdated installed runtimes (%d):\n", len(outdated))
+	runtimesDir := config.GetStandardPaths().Runtimes
+	arch := hostQEMUArch()
+	var updatedAny bool
+	for _, r := range outdated {
+		if *checkOnly {
+			fmt.Printf("  • %s: %s -> %s (would download & verify SHA-256)\n", r.Repo, strings.Join(r.InstalledVersions, ", "), r.LatestTag)
+			continue
+		}
+		fmt.Printf("  • Upgrading %s (%s -> %s)...\n", r.Repo, strings.Join(r.InstalledVersions, ", "), r.LatestTag)
+		rtCfg := config.RuntimeConfig{Flavor: r.Repo, Version: r.LatestTag}
+		if _, err := runtime.EnsureRuntimeWithBase(rtCfg, arch, runtimesDir); err != nil {
+			fmt.Printf("    [ERROR] Failed to upgrade %s: %v\n", r.Repo, err)
+			continue
+		}
+		updatedAny = true
+	}
+
+	if updatedAny {
+		fmt.Println("\nRefreshing catalog.json...")
+		_ = refreshAndSaveCatalog(&runtime.CatalogUVMEntry{
+			CurrentVersion:  plan.TargetVersion,
+			LatestTag:       plan.LatestVersion,
+			UpdateAvailable: false,
+		})
+	}
 }
 
 func ensureWindowsUserPath(dir string) error {

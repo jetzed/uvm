@@ -38,12 +38,14 @@
 # Install/upgrade running binary into standard per-user executable folder
 uvm setup [--force]
 
-# Refresh catalog.json and check for UVM CLI updates (no binary changes, apt-style)
+# Refresh unified catalog.json (UVM + runtimes, no binary changes, apt-style)
 uvm update
 
-# Upgrade the currently running copy in place (portable or installed)
+# Upgrade UVM and outdated installed runtimes (or selective: 'self' / 'owner/repo')
 uvm upgrade --check
 uvm upgrade
+uvm upgrade self
+uvm upgrade omacom/try-omarchy-windows
 
 # Verify host hypervisor (WHPX / KVM / HVF) and isolated runtime store
 uvm doctor

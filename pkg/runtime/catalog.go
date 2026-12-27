@@ -41,11 +41,20 @@ type CatalogRepoEntry struct {
 	Error             string         `json:"error,omitempty"`
 }
 
-// Catalog is the cached catalog snapshot written by `uvm runtime update`.
+// CatalogUVMEntry holds the cached release check state for the UVM CLI binary itself.
+type CatalogUVMEntry struct {
+	CurrentVersion  string `json:"current_version,omitempty"`
+	LatestTag       string `json:"latest_tag,omitempty"`
+	UpdateAvailable bool   `json:"update_available"`
+	Error           string `json:"error,omitempty"`
+}
+
+// Catalog is the unified cached catalog snapshot written by `uvm update`.
 type Catalog struct {
 	Schema              int                `json:"schema"`
 	LastCheckedAt       string             `json:"last_checked_at"`
 	RefreshIntervalDays int                `json:"refresh_interval_days"`
+	UVM                 *CatalogUVMEntry   `json:"uvm,omitempty"`
 	Repos               []CatalogRepoEntry `json:"repos"`
 }
 
