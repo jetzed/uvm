@@ -78,142 +78,30 @@ func ValidateAssetPattern(pattern string) error {
 	return nil
 }
 
-// ValidateVMConfig validates essential configuration parameters and schema v2 rules.
+// ValidateVMConfig validates schema v3 configuration and profile inheritance integrity.
 func ValidateVMConfig(cfg *VMConfig) error {
 	if cfg.Version != SchemaVersion {
-		return fmt.Errorf("unsupported vm.yaml schema version %q (expected %q; set version: %q and use runtime.flavor: \"owner/repo\")",
-			cfg.Version, SchemaVersion, SchemaVersion)
+		return fmt.Errorf("unsupported vm.yaml schema version %q (expected %q)", cfg.Version, SchemaVersion)
 	}
-
 	if err := ValidateMachineName(cfg.Name); err != nil {
 		return err
 	}
+	if len(cfg.Profiles) == 0 {
+		return fmt.Errorf("at least one profile is required under 'profiles'")
+	}
 
-	if cfg.Runtime.Executable == "" {
-		if _, _, err := ParseRepoFlavor(cfg.Runtime.Flavor); err != nil {
-			return err
+	seen := make(map[string]bool, len(cfg.Profiles))
+	for _, p := range cfg.Profiles {
+		name := strings.TrimSpace(p.Name)
+		if name == "" {
+			return fmt.Errorf("profile name cannot be empty")
 		}
-		if cfg.Runtime.Version != "" {
-			if err := ValidatePathSegment("version", cfg.Runtime.Version); err != nil {
-				return err
-			}
+		if seen[p.Name] {
+			return fmt.Errorf("duplicate profile name %q", p.Name)
 		}
-		if err := ValidateAssetPattern(cfg.Runtime.Asset); err != nil {
-			return err
-		}
+		seen[p.Name] = true
 	}
 
-	if cfg.Hardware.CPU.Cores <= 0 || cfg.Hardware.CPU.Sockets <= 0 || cfg.Hardware.CPU.Threads <= 0 {
-		return fmt.Errorf("cpu cores (%d), sockets (%d), and threads (%d) must be greater than 0",
-			cfg.Hardware.CPU.Cores, cfg.Hardware.CPU.Sockets, cfg.Hardware.CPU.Threads)
-	}
-
-	if !validSizeRegex.MatchString(cfg.Hardware.Memory.Size) {
-		return fmt.Errorf("invalid hardware.memory.size %q (expected positive integer with optional K/M/G/T suffix, e.g. '4G')", cfg.Hardware.Memory.Size)
-	}
-
-	validAccel := map[string]bool{
-		"raw-native":  true,
-		"hyperv-safe": true,
-		"hyperv-perf": true,
-		"tcg":         true,
-	}
-	if !validAccel[cfg.Acceleration.Mode] {
-		return fmt.Errorf("unsupported acceleration mode %q", cfg.Acceleration.Mode)
-	}
-
-	validBackend := map[string]bool{
-		"":     true,
-		"auto": true,
-		"whpx": true,
-		"kvm":  true,
-		"hvf":  true,
-		"tcg":  true,
-	}
-	if !validBackend[cfg.Acceleration.Backend] {
-		return fmt.Errorf("unsupported acceleration backend %q", cfg.Acceleration.Backend)
-	}
-
-	if cfg.Machine.RTCBase != "" && cfg.Machine.RTCBase != "utc" && cfg.Machine.RTCBase != "localtime" {
-		return fmt.Errorf("unsupported machine rtc_base %q (must be 'utc' or 'localtime')", cfg.Machine.RTCBase)
-	}
-
-	validGfx := map[string]bool{
-		"venus-3d":  true,
-		"virgl-3d":  true,
-		"virtio-2d": true,
-		"vga":       true,
-		"headless":  true,
-	}
-	if !validGfx[cfg.Graphics.Mode] {
-		return fmt.Errorf("unsupported graphics mode %q", cfg.Graphics.Mode)
-	}
-
-	validDisplay := map[string]bool{
-		"":      true,
-		"sdl":   true,
-		"gtk":   true,
-		"cocoa": true,
-		"vnc":   true,
-		"none":  true,
-	}
-	if !validDisplay[cfg.Graphics.Display] {
-		return fmt.Errorf("unsupported graphics display %q", cfg.Graphics.Display)
-	}
-
-	validGPUPref := map[string]bool{
-		"":                 true,
-		"system":           true,
-		"auto":             true,
-		"high-performance": true,
-		"power-saving":     true,
-	}
-	if !validGPUPref[cfg.Graphics.GPUPreference] {
-		return fmt.Errorf("unsupported graphics gpu_preference %q (supported: system, auto, high-performance, power-saving)", cfg.Graphics.GPUPreference)
-	}
-
-	validFirmware := map[string]bool{
-		"":     true,
-		"uefi": true,
-		"bios": true,
-	}
-	if !validFirmware[cfg.Firmware.Type] {
-		return fmt.Errorf("unsupported firmware type %q (supported: uefi, bios)", cfg.Firmware.Type)
-	}
-
-	validNet := map[string]bool{
-		"nat-portfwd":   true,
-		"nat":           true,
-		"isolated":      true,
-		"tap":           true,
-		"hyperv-switch": true,
-		"none":          true,
-	}
-	if !validNet[cfg.Network.Mode] {
-		return fmt.Errorf("unsupported network mode %q", cfg.Network.Mode)
-	}
-
-	for _, p := range cfg.Network.Ports {
-		if p.Host < 1 || p.Host > 65535 || p.Guest < 1 || p.Guest > 65535 {
-			return fmt.Errorf("invalid port forward %d:%d (ports must be 1-65535)", p.Host, p.Guest)
-		}
-		if p.Protocol != "" && p.Protocol != "tcp" && p.Protocol != "udp" {
-			return fmt.Errorf("unsupported port forward protocol %q (supported: tcp, udp)", p.Protocol)
-		}
-	}
-
-	if cfg.QMP.Port < 0 || cfg.QMP.Port > 65535 {
-		return fmt.Errorf("invalid QMP port %d (must be 0 or 1-65535)", cfg.QMP.Port)
-	}
-
-	validIface := map[string]bool{
-		"":       true,
-		"virtio": true,
-		"nvme":   true,
-		"ide":    true,
-		"scsi":   true,
-		"sd":     true,
-	}
 	validFormat := map[string]bool{
 		"":      true,
 		"raw":   true,
@@ -222,49 +110,33 @@ func ValidateVMConfig(cfg *VMConfig) error {
 		"vpc":   true,
 		"vmdk":  true,
 	}
-	for _, d := range cfg.Storage.Disks {
-		if !validIface[d.Interface] {
-			return fmt.Errorf("unsupported disk interface %q for %s (supported: virtio, nvme, ide, scsi, sd)", d.Interface, d.Path)
-		}
-		if !validFormat[d.Format] {
-			return fmt.Errorf("unsupported disk format %q for %s (supported: raw, qcow2, vhdx, vpc, vmdk)", d.Format, d.Path)
-		}
-		if d.Size != "" && !validSizeRegex.MatchString(d.Size) {
-			return fmt.Errorf("invalid disk size %q for %s (expected positive integer with optional K/M/G/T suffix)", d.Size, d.Path)
-		}
-	}
 
-	validAudio := map[string]bool{
-		"":          true,
-		"none":      true,
-		"virtio":    true,
-		"intel-hda": true,
-		"ac97":      true,
-	}
-	if !validAudio[cfg.Peripherals.Audio] {
-		return fmt.Errorf("unsupported audio mode %q", cfg.Peripherals.Audio)
-	}
-
-	validPointer := map[string]bool{
-		"":             true,
-		"tablet-pinch": true,
-		"tablet":       true,
-		"ps2":          true,
-		"none":         true,
-	}
-	if !validPointer[cfg.Peripherals.Pointer] {
-		return fmt.Errorf("unsupported pointer mode %q", cfg.Peripherals.Pointer)
-	}
-
-	validKeyboard := map[string]bool{
-		"":       true,
-		"virtio": true,
-		"usb":    true,
-		"ps2":    true,
-		"none":   true,
-	}
-	if !validKeyboard[cfg.Peripherals.Keyboard] {
-		return fmt.Errorf("unsupported keyboard mode %q", cfg.Peripherals.Keyboard)
+	for _, p := range cfg.Profiles {
+		resolved, err := ResolveProfile(cfg, p.Name)
+		if err != nil {
+			return err
+		}
+		if resolved.Runtime != nil && resolved.Runtime.Executable == "" && resolved.Runtime.Flavor != "" {
+			if _, _, err := ParseRepoFlavor(resolved.Runtime.Flavor); err != nil {
+				return fmt.Errorf("profile %q: %w", p.Name, err)
+			}
+			if resolved.Runtime.Version != "" {
+				if err := ValidatePathSegment("version", resolved.Runtime.Version); err != nil {
+					return fmt.Errorf("profile %q: %w", p.Name, err)
+				}
+			}
+			if err := ValidateAssetPattern(resolved.Runtime.Asset); err != nil {
+				return fmt.Errorf("profile %q: %w", p.Name, err)
+			}
+		}
+		for _, d := range resolved.Disks {
+			if !validFormat[d.Format] {
+				return fmt.Errorf("profile %q: unsupported disk format %q for %s", p.Name, d.Format, d.Path)
+			}
+			if d.Size != "" && !validSizeRegex.MatchString(d.Size) {
+				return fmt.Errorf("profile %q: invalid disk size %q for %s", p.Name, d.Size, d.Path)
+			}
+		}
 	}
 
 	return nil

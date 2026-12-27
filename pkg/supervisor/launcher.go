@@ -110,3 +110,27 @@ func Launch(opts LaunchOptions) error {
 
 	return nil
 }
+
+func mergeEnv(base, overrides []string, caseInsensitive bool) []string {
+	if len(overrides) == 0 {
+		return base
+	}
+	keyOf := func(kv string) string {
+		k, _, _ := strings.Cut(kv, "=")
+		if caseInsensitive {
+			return strings.ToUpper(k)
+		}
+		return k
+	}
+	skip := make(map[string]bool, len(overrides))
+	for _, ov := range overrides {
+		skip[keyOf(ov)] = true
+	}
+	out := make([]string, 0, len(base)+len(overrides))
+	for _, kv := range base {
+		if !skip[keyOf(kv)] {
+			out = append(out, kv)
+		}
+	}
+	return append(out, overrides...)
+}

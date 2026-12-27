@@ -72,34 +72,34 @@ func defaultInstallerOptions() installerOptions {
 // EnsureRuntime resolves the runtime strictly from runtime.executable or
 // <runtimes>/<owner>/<repo>/<version>/<asset-stem>, downloading and SHA-256-verifying
 // the portable .zip, .tar.gz, or .tgz archive from GitHub Releases when absent locally.
-func EnsureRuntime(cfg *config.VMConfig) (*Environment, error) {
-	return ensureRuntimeWithOptions(cfg, defaultInstallerOptions())
+func EnsureRuntime(rt config.RuntimeConfig, arch string) (*Environment, error) {
+	return ensureRuntimeWithOptions(rt, arch, defaultInstallerOptions())
 }
 
 // EnsureRuntimeWithBase behaves like EnsureRuntime using an explicit runtimes store directory
 // (supporting portable --runtime-dir layouts without touching OS standard folders).
-func EnsureRuntimeWithBase(cfg *config.VMConfig, runtimesBase string) (*Environment, error) {
+func EnsureRuntimeWithBase(rt config.RuntimeConfig, arch string, runtimesBase string) (*Environment, error) {
 	opts := defaultInstallerOptions()
 	opts.runtimesBase = runtimesBase
-	return ensureRuntimeWithOptions(cfg, opts)
+	return ensureRuntimeWithOptions(rt, arch, opts)
 }
 
-func ensureRuntimeWithOptions(cfg *config.VMConfig, opts installerOptions) (*Environment, error) {
-	if cfg.Runtime.Executable != "" {
-		return resolveEnvironmentIn(cfg, opts.runtimesBase)
+func ensureRuntimeWithOptions(rt config.RuntimeConfig, arch string, opts installerOptions) (*Environment, error) {
+	if rt.Executable != "" {
+		return resolveEnvironmentIn(rt, arch, opts.runtimesBase)
 	}
 
-	ver := strings.TrimSpace(cfg.Runtime.Version)
+	ver := strings.TrimSpace(rt.Version)
 	if ver == "" {
 		ver = "latest"
 	}
 	if ver != "latest" {
-		if env, err := resolveEnvironmentIn(cfg, opts.runtimesBase); err == nil {
+		if env, err := resolveEnvironmentIn(rt, arch, opts.runtimesBase); err == nil {
 			return env, nil
 		}
 	}
 
-	owner, repo, err := config.ParseRepoFlavor(cfg.Runtime.Flavor)
+	owner, repo, err := config.ParseRepoFlavor(rt.Flavor)
 	if err != nil {
 		return nil, err
 	}
@@ -129,19 +129,19 @@ func ensureRuntimeWithOptions(cfg *config.VMConfig, opts installerOptions) (*Env
 		if err := config.ValidatePathSegment("version", resolvedVer); err != nil {
 			return nil, fmt.Errorf("invalid release tag %q from GitHub: %w", resolvedVer, err)
 		}
-		resolvedCfg := *cfg
-		resolvedCfg.Runtime.Version = resolvedVer
-		if env, err := resolveEnvironmentIn(&resolvedCfg, opts.runtimesBase); err == nil {
+		resolvedRT := rt
+		resolvedRT.Version = resolvedVer
+		if env, err := resolveEnvironmentIn(resolvedRT, arch, opts.runtimesBase); err == nil {
 			return env, nil
 		}
 	}
 
-	asset, err := pickArchiveAsset(rel.Assets, cfg.Runtime.Asset)
+	asset, err := pickArchiveAsset(rel.Assets, rt.Asset)
 	if err != nil {
 		return nil, fmt.Errorf("failed to select runtime archive in %s/%s@%s: %w", owner, repo, rel.TagName, err)
 	}
 
-	targetDir, err := ResolveRuntimeAssetDir(opts.runtimesBase, cfg.Runtime.Flavor, resolvedVer, asset.Name)
+	targetDir, err := ResolveRuntimeAssetDir(opts.runtimesBase, rt.Flavor, resolvedVer, asset.Name)
 	if err != nil {
 		return nil, err
 	}
@@ -153,7 +153,7 @@ func ensureRuntimeWithOptions(cfg *config.VMConfig, opts installerOptions) (*Env
 	}
 
 	// Deduplicate across releases when an identical archive SHA-256 is already installed locally.
-	if existingDir, existingEnv, found := FindInstalledBySHA256(opts.runtimesBase, owner, repo, expectedSHA, cfg.Machine.Arch); found {
+	if existingDir, existingEnv, found := FindInstalledBySHA256(opts.runtimesBase, owner, repo, expectedSHA, arch); found {
 		fmt.Printf("Reusing identical runtime %s/%s from %s (matching SHA-256) — skipping download.\n",
 			owner, repo, existingDir)
 		return existingEnv, nil
@@ -195,9 +195,9 @@ func ensureRuntimeWithOptions(cfg *config.VMConfig, opts installerOptions) (*Env
 		return nil, fmt.Errorf("failed to finalize runtime directory: %w", err)
 	}
 
-	finalCfg := *cfg
-	finalCfg.Runtime.Version = resolvedVer
-	return resolveEnvironmentIn(&finalCfg, opts.runtimesBase)
+	finalRT := rt
+	finalRT.Version = resolvedVer
+	return resolveEnvironmentIn(finalRT, arch, opts.runtimesBase)
 }
 
 func newGitHubRequest(opts installerOptions, url string, accept string) (*http.Request, error) {

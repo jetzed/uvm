@@ -31,8 +31,8 @@ UVM (**Unified Virtual Machine Manager**) separates mechanism from policy and tr
 ```text
 cmd/uvm/            # CLI routing, flag parsing, atomic self-install (`uvm setup`), `runtime`/`schema` commands
 pkg/
-├── config/         # Schema v2 types, neutral defaults, validation, ParseRepoFlavor
-├── compiler/       # Pure vm.yaml -> QEMU CLI flag compiler (with comma escaping)
+├── config/         # Schema v3 types, profiles/inheritance, neutral defaults, validation, ParseRepoFlavor
+├── compiler/       # Pure profile.Args -> QEMU argv expander
 ├── runtime/        # Strict 4-level resolver, verified installer, .uvm-meta.json dedup, catalog cache, QMP ports
 ├── supervisor/     # Process launcher, lazy provisioning, ISO checks, hardened QMP client
 ├── doctor/         # WHPX/KVM/HVF probes and 4-level isolated runtime discovery

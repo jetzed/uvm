@@ -7,9 +7,19 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-27
+
 - **Added:**
-  - Declarative `graphics.gpu_preference` (`system`, `auto`, `high-performance`, `power-saving`) selecting the host Vulkan ICD via child-process `VK_DRIVER_FILES` on Windows (zero registry modification; `auto` picks high-performance on AC and power-saving on battery via `GetSystemPowerStatus`).
-- **Changed:**
+  - Portable-by-default execution mode ([ADR-0016](docs/adr/0016-portable-default-and-unified-catalog.md)): running outside the standard install directory automatically stores `machines/`, `runtimes/`, `cache/catalog.json`, and optional `config.yaml` beside the executable (zero marker files or env vars).
+  - Full `apt`-style `uvm update` and `uvm upgrade [target] [--check | --dry-run]`: `uvm update` refreshes the unified `catalog.json` (recording both UVM CLI and runtime release state without modifying binaries); `uvm upgrade` upgrades UVM in place and all outdated installed runtimes (or pass `self` or `owner/repo` selectively), using HTTPS-only redirects, fail-closed SHA-256 verification (`digest` / `SHA256SUMS`), traversal/link guards, auto-cleaned temp dirs, and atomic swap (including Windows `.old` rename). See [ADR-0015](docs/adr/0015-self-update-command.md) and [ADR-0016](docs/adr/0016-portable-default-and-unified-catalog.md).
+  - Renamed curated and cached catalog files to `catalog/catalog.json` and `catalog.json`.
+- **Removed:**
+  - Dead GPU selection helpers (`pkg/supervisor/gpu.go`, `gpu_windows.go`, `gpu_other.go`, `gpu_test.go`) left unused after schema v3 removed `graphics.gpu_preference`; retained `mergeEnv` in `launcher.go` and its test in `launcher_test.go`.
+- **Changed (Breaking):**
+  - Migrated `vm.yaml` contract from schema v2 to schema v3 (`profiles[]` with CSS-style `extends` inheritance, `default: true`, `arch`, `runtime`, `disks`, `firmware`, `env`, and raw QEMU `args[]`) per [ADR-0014](docs/adr/0014-vm-yaml-schema-v3-profiles.md).
+  - Simplified `pkg/compiler` to expand raw `profile.Args` directly, removing typed subsystem compiler modules (`accel.go`, `audio.go`, `display.go`, `network.go`, `peripherals.go`, `storage.go`).
+  - Isolated per-profile writable UEFI NVRAM variables under `profiles/<slug>/vars.fd` and extracted QMP endpoints from `-qmp` in `profile.Args`.
+  - Updated `pkg/template/sample-minimal.yaml`, `pkg/template/vm.schema.json`, and unit tests across `cmd/uvm` and `pkg/*` for schema v3.
   - Documented in `AGENTS.md` that `Build & Test (macos-latest / Go 1.27)` runs as informational only.
 
 ## [0.10.0] - 2026-12-22

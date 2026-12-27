@@ -34,7 +34,7 @@ func printRuntimeHelp() {
 	fmt.Println(`Usage: uvm runtime <command>
 
 COMMANDS:
-  update    Refresh runtime-catalog.json from known repos (installed, VM configs, config.yaml)
+  update    Refresh catalog.json from known repos (installed, VM configs, config.yaml)
   list      Show cached catalog status (installed, updates available, downloadable archives)`)
 }
 
@@ -57,8 +57,12 @@ func collectKnownRuntimeRepos(paths config.PathsConfig, userCfg *config.UserConf
 			if findErr != nil {
 				continue
 			}
-			if cfg, loadErr := config.LoadVMConfigRaw(cfgPath); loadErr == nil && cfg.Runtime.Flavor != "" {
-				repos = append(repos, cfg.Runtime.Flavor)
+			if cfg, loadErr := config.LoadVMConfigRaw(cfgPath); loadErr == nil {
+				for _, p := range cfg.Profiles {
+					if p.Runtime != nil && p.Runtime.Flavor != "" {
+						repos = append(repos, p.Runtime.Flavor)
+					}
+				}
 			}
 		}
 	}
@@ -73,6 +77,12 @@ func hostQEMUArch() string {
 }
 
 func handleRuntimeUpdate() {
+	if cat := refreshAndSaveCatalog(nil); cat == nil {
+		os.Exit(1)
+	}
+}
+
+func refreshAndSaveCatalog(uvmEntry *runtime.CatalogUVMEntry) *runtime.Catalog {
 	paths := config.GetStandardPaths()
 	userCfg, err := config.LoadUserConfig(config.GetUserConfigPath())
 	if err != nil {
@@ -85,7 +95,7 @@ func handleRuntimeUpdate() {
 	}
 
 	repos := collectKnownRuntimeRepos(paths, userCfg)
-	fmt.Println("Refreshing runtime catalog...")
+	fmt.Println("Refreshing catalog...")
 	cat, err := runtime.RefreshCatalog(runtime.CatalogRefreshInput{
 		Repos:       repos,
 		CatalogURLs: catalogURLs,
@@ -94,17 +104,21 @@ func handleRuntimeUpdate() {
 	})
 	if err != nil {
 		fmt.Printf("[ERROR] %v\n", err)
-		os.Exit(1)
+		return nil
+	}
+	if uvmEntry != nil {
+		cat.UVM = uvmEntry
 	}
 
 	catPath := runtime.CatalogPath()
 	if err := runtime.SaveCatalog(catPath, cat); err != nil {
 		fmt.Printf("[ERROR] Failed to save catalog cache: %v\n", err)
-		os.Exit(1)
+		return nil
 	}
 
-	fmt.Printf("Saved runtime catalog (%d repo(s)) to: %s\n", len(cat.Repos), catPath)
+	fmt.Printf("Saved catalog (%d repo(s)) to: %s\n", len(cat.Repos), catPath)
 	printCatalogSummary(cat)
+	return cat
 }
 
 func handleRuntimeList() {

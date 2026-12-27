@@ -24,12 +24,13 @@ Review interval: 1 month
 ## 2. Layout & Boundaries
 
 - `cmd/uvm/` — CLI routing, flag parsing, and `uvm setup` (calls into `pkg/*`).
-- `pkg/config/` — `vm.yaml` schema v2 types, neutral defaults, validation, path rules (`ParseRepoFlavor`, `ValidatePathSegment`).
-- `pkg/compiler/` — pure function translating `config.VMConfig` into QEMU CLI flags.
+- `pkg/config/` — `vm.yaml` schema v3 types, profiles/inheritance (`profiles.go`), neutral defaults, validation, path rules (`ParseRepoFlavor`, `ValidatePathSegment`).
+- `pkg/compiler/` — pure function expanding `config.ProfileConfig.Args` into QEMU CLI flags.
 - `pkg/runtime/` — strict 4-level runtime resolver (`<runtimes>/<owner>/<repo>/<version>/<asset-stem>`), verified GitHub Releases installer, `.uvm-meta.json` dedup, QMP port allocation.
 - `pkg/supervisor/` — process launcher, lazy disk/NVRAM provisioning, ISO validation, QMP client (TCP/Unix, deadlines, async event skipping).
 - `pkg/doctor/` — host hypervisor probes (WHPX/KVM/HVF) and 4-level isolated runtime checks.
 - `pkg/template/` — single embedded minimal OS-agnostic fallback template (`sample-minimal.yaml`) and JSON Schema (`vm.schema.json`).
+- `pkg/updater/` — SemVer 2.0.0 comparator and three-way verified self-upgrader (`uvm update` / `uvm upgrade`, ADR-0015).
 - `pkg/version/` — SemVer constant matching git tags and `CHANGELOG.md`.
 - `docs/adr/` — immutable Architecture Decision Records (MADR format); supersede accepted records with a new ADR rather than editing them.
 - `docs/examples/` — external non-embedded example configs validated by tests.
@@ -37,7 +38,7 @@ Review interval: 1 month
 ## 3. Invariants (Never Violate)
 
 - **Never** commit secrets, keys, state files, VM images, logs, `.pid`, or `.lock` files.
-- **Never** edit accepted ADRs (`0001`–`0013`); supersede with a new numbered ADR.
+- **Never** edit accepted ADRs (`0001`–`0016`); supersede with a new numbered ADR.
 - **Never** introduce OS-specific presets or hardcoded guest service ports into Go code or `pkg/template/sample-minimal.yaml` (ADR-0001, ADR-0005, ADR-0007).
 - **Never** fall back to flat `<flavor>-<version>` folders or system `PATH` when locating QEMU or `qemu-img` (ADR-0006).
 - **Never** extract downloaded runtime archives without verified SHA-256 checksums, HTTPS-only redirects, zip-slip/symlink/size guards, and atomic directory swap (ADR-0006).
@@ -55,7 +56,7 @@ Review interval: 1 month
 
 ## 5. Enforced vs. Guidance
 
-- **Mechanically enforced:** `gofmt`, `go vet`, unit tests (`-race` in POSIX CI), tag-to-`version.go`-to-`CHANGELOG.md` parity in CI, `golangci-lint` (Ubuntu and Windows CI), `actionlint` (CI), Markdown link check (CI & `make docs-check`), weekly `govulncheck` (CI), `.githooks/pre-commit` and `.githooks/commit-msg` (after `make install-hooks`), `gitleaks` (when installed), schema v2 & runtime path/checksum validation tests.
+- **Mechanically enforced:** `gofmt`, `go vet`, unit tests (`-race` in POSIX CI), tag-to-`version.go`-to-`CHANGELOG.md` parity in CI, `golangci-lint` (Ubuntu and Windows CI), `actionlint` (CI), Markdown link check (CI & `make docs-check`), weekly `govulncheck` (CI), `.githooks/pre-commit` and `.githooks/commit-msg` (after `make install-hooks`), `gitleaks` (when installed), schema v3 & runtime path/checksum validation tests.
 - **Guidance only:** architectural intent in prose, manual host-side GitHub settings (branch/tag protection, required checks, push protection), and code review conventions.
 
 ## 6. Recorded Exclusions & Deferred Items
@@ -73,5 +74,5 @@ Re-verify every decision in [docs/adr/0008-repository-standards-and-ci-gates.md]
 
 - [README.md](README.md) — quick start and directory layout.
 - [docs/architecture.md](docs/architecture.md) — subsystem design.
-- [docs/specification.md](docs/specification.md) — full `vm.yaml` schema v2 and CLI contract.
+- [docs/specification.md](docs/specification.md) — full `vm.yaml` schema v3 and CLI contract.
 - [docs/adr/README.md](docs/adr/README.md) — ADR index.

@@ -9,9 +9,9 @@ import (
 	"github.com/jetzed/uvm/pkg/runtime"
 	"github.com/jetzed/uvm/pkg/supervisor"
 	"github.com/jetzed/uvm/pkg/template"
+	"github.com/jetzed/uvm/pkg/updater"
 	"github.com/jetzed/uvm/pkg/version"
 	"io"
-	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -58,7 +58,13 @@ func main() {
 		handleDoctor()
 
 	case "setup":
-		handleSetup()
+		handleSetup(os.Args[2:])
+
+	case "update":
+		handleUpdate()
+
+	case "upgrade":
+		handleUpgrade(os.Args[2:])
 
 	case "runtime":
 		handleRuntime(os.Args[2:])
@@ -86,12 +92,15 @@ COMMANDS:
   create <name>        Create a new VM from the minimal embedded template
   list                 List registered machines in standard storage
   doctor               Validate host hypervisor and isolated runtime store
-  setup                Self-install UVM binary to user bin and register PATH
-  runtime <cmd>        Manage cached runtime catalog ('update', 'list')
-  schema               Print the embedded JSON Schema for vm.yaml (schema v2)
+  setup [--force]      Install/upgrade running binary into standard user install dir and PATH
+  update               Refresh catalog.json (UVM + runtimes) without modifying binaries
+  upgrade [target]     Upgrade UVM and outdated runtimes (or pass 'self' / 'owner/repo')
+  runtime <cmd>        Manage cached catalog ('update', 'list')
+  schema               Print the embedded JSON Schema for vm.yaml (schema v3)
   version              Print version information
 
 FLAGS (for 'start'):
+  -p, --profile <name>     Select profile to launch (overrides default: true)
   -g, --gui                Launch detached windowless GUI mode (w.exe)
       --dry-run            Compile and print QEMU command arguments without launching
   -c, --config <file>      Explicit path to vm.yaml
@@ -100,7 +109,7 @@ FLAGS (for 'start'):
 FLAGS (for 'create'):
       --runtime <repo>         GitHub emulator repository (owner/repo)
       --runtime-version <tag>  Emulator release tag (default: latest)
-      --runtime-asset <glob>   Exact zip filename or glob pattern
+      --runtime-asset <glob>   Exact archive filename (.zip/.tar.gz/.tgz) or glob pattern
   -f, --force                  Overwrite existing vm.yaml
 `, version.Version)
 }
@@ -178,6 +187,42 @@ func separatePositionalAndFlags(args []string, valueFlags map[string]bool) (stri
 	return target, flagArgs
 }
 
+func selectProfileForVM(cfg *config.VMConfig, requested string) (*config.ProfileConfig, error) {
+	if strings.TrimSpace(requested) != "" {
+		return config.ResolveProfile(cfg, strings.TrimSpace(requested))
+	}
+	profile, all, err := config.SelectDefaultProfile(cfg)
+	if err == nil {
+		return profile, nil
+	}
+	fmt.Printf("[WARN] %v\n", err)
+	fmt.Println("Available profiles:")
+	for i, p := range all {
+		mark := ""
+		if p.Default {
+			mark = " [default]"
+		}
+		ext := ""
+		if p.Extends != "" {
+			ext = fmt.Sprintf(" (extends %s)", p.Extends)
+		}
+		fmt.Printf("  %d) %s%s%s\n", i+1, p.Name, mark, ext)
+	}
+	if !isTerminal(os.Stdin) {
+		return nil, err
+	}
+	fmt.Print("Select profile number or name: ")
+	var input string
+	if _, scanErr := fmt.Scanln(&input); scanErr != nil {
+		return nil, fmt.Errorf("failed to read profile selection: %w", scanErr)
+	}
+	input = strings.TrimSpace(input)
+	if idx, convErr := strconv.Atoi(input); convErr == nil && idx >= 1 && idx <= len(all) {
+		return config.ResolveProfile(cfg, all[idx-1].Name)
+	}
+	return config.ResolveProfile(cfg, input)
+}
+
 func handleStart(args []string) {
 	fs := flag.NewFlagSet("start", flag.ExitOnError)
 	gui := fs.Bool("gui", false, "Launch in windowless GUI mode")
@@ -185,11 +230,15 @@ func handleStart(args []string) {
 	dryRun := fs.Bool("dry-run", false, "Print command without executing")
 	configPath := fs.String("config", "", "Custom path to vm.yaml")
 	fs.StringVar(configPath, "c", "", "Custom path to vm.yaml (shorthand)")
+	profileName := fs.String("profile", "", "Profile name to launch")
+	fs.StringVar(profileName, "p", "", "Profile name to launch (shorthand)")
 	runtimeDir := fs.String("runtime-dir", "", "Override runtimes store directory (portable mode)")
 
 	target, flagArgs := separatePositionalAndFlags(args, map[string]bool{
 		"-c":            true,
 		"--config":      true,
+		"-p":            true,
+		"--profile":     true,
 		"--runtime-dir": true,
 	})
 	_ = fs.Parse(flagArgs)
@@ -208,25 +257,22 @@ func handleStart(args []string) {
 		}
 	}
 
-	cfg, err := config.LoadVMConfigRaw(cfgFile)
+	cfg, err := config.LoadVMConfig(cfgFile)
 	if err != nil {
 		fmt.Printf("[ERROR] %v\n", err)
 		os.Exit(1)
 	}
 
-	// Apply optional lazy user config.yaml default_runtime only when vm.yaml leaves runtime unset.
-	runtimeUnset := cfg.Runtime.Executable == "" && (cfg.Runtime.Flavor == "" || cfg.Runtime.Flavor == template.PlaceholderFlavor)
-	if runtimeUnset {
-		userCfg, ucErr := config.LoadUserConfig(config.GetUserConfigPath())
-		if ucErr != nil {
-			fmt.Printf("[WARN] Ignoring user config: %v\n", ucErr)
-		} else if userCfg != nil && (userCfg.DefaultRuntime.Executable != "" || userCfg.DefaultRuntime.Flavor != "") {
-			cfg.Runtime = userCfg.DefaultRuntime
-			runtimeUnset = false
-		}
+	profile, err := selectProfileForVM(cfg, *profileName)
+	if err != nil {
+		fmt.Printf("[ERROR] %v\n", err)
+		os.Exit(1)
 	}
 
-	config.ApplyDefaults(cfg)
+	if profile.Runtime == nil {
+		fmt.Printf("[ERROR] profile %q has no runtime configured (set runtime.flavor or runtime.executable)\n", profile.Name)
+		os.Exit(1)
+	}
 
 	runtimesBase := config.GetStandardPaths().Runtimes
 	vmLocalRuntimes := filepath.Join(vmDir, "runtimes")
@@ -241,88 +287,19 @@ func handleStart(args []string) {
 	}
 
 	var env *runtime.Environment
-	if runtimeUnset {
-		if !isTerminal(os.Stdin) {
-			fmt.Printf("[ERROR] runtime.flavor in %s is unset or placeholder %q; set it to a real GitHub repo (owner/repo), configure runtime.executable, or set default_runtime in %s\n",
-				cfgFile, template.PlaceholderFlavor, config.GetUserConfigPath())
-			os.Exit(1)
-		}
-		selectedEnv, selectedRT, save, selErr := selectRuntimeInteractive(cfg, cfgFile, runtimesBase, vmLocalRuntimes, os.Stdin, os.Stdout)
-		if selErr != nil {
-			fmt.Printf("[ERROR] %v\n", selErr)
-			os.Exit(1)
-		}
-		env = selectedEnv
-		cfg.Runtime = selectedRT
-		if save {
-			if saveErr := updateVMConfigRuntime(cfgFile, selectedRT); saveErr != nil {
-				fmt.Printf("[WARN] Failed to save runtime selection to %s: %v\n", cfgFile, saveErr)
-			} else {
-				fmt.Printf("Saved runtime selection to %s.\n", cfgFile)
-			}
-		}
+	if vmLocalRuntimes != "" {
+		env, _, err = runtime.ResolveEnvironmentAcross(*profile.Runtime, profile.Arch, vmLocalRuntimes, runtimesBase)
+	} else {
+		env, err = runtime.ResolveEnvironmentIn(*profile.Runtime, profile.Arch, runtimesBase)
 	}
-
-	if err := config.ValidateVMConfig(cfg); err != nil {
-		fmt.Printf("[ERROR] invalid vm config in %s: %v\n", cfgFile, err)
+	if err != nil {
+		fmt.Printf("[ERROR] %v\n", err)
 		os.Exit(1)
 	}
 
-	if env == nil {
-		// Check VM-local <vmDir>/runtimes first (unless --runtime-dir overrides it), then shared store.
-		if vmLocalRuntimes != "" {
-			env, _, err = runtime.ResolveEnvironmentAcross(cfg, vmLocalRuntimes, runtimesBase)
-		} else {
-			env, err = runtime.ResolveEnvironmentIn(cfg, runtimesBase)
-		}
-		if err != nil {
-			env, err = runtime.EnsureRuntimeWithBase(cfg, runtimesBase)
-		}
-		if err != nil {
-			if isTerminal(os.Stdin) {
-				fmt.Printf("[WARN] %v\n", err)
-				selectedEnv, selectedRT, save, selErr := selectRuntimeInteractive(cfg, cfgFile, runtimesBase, vmLocalRuntimes, os.Stdin, os.Stdout)
-				if selErr != nil {
-					fmt.Printf("[ERROR] %v\n", selErr)
-					os.Exit(1)
-				}
-				env = selectedEnv
-				cfg.Runtime = selectedRT
-				if save {
-					if saveErr := updateVMConfigRuntime(cfgFile, selectedRT); saveErr != nil {
-						fmt.Printf("[WARN] Failed to save runtime selection to %s: %v\n", cfgFile, saveErr)
-					} else {
-						fmt.Printf("Saved runtime selection to %s.\n", cfgFile)
-					}
-				}
-			} else {
-				fmt.Printf("[ERROR] %v\n", err)
-				os.Exit(1)
-			}
-		}
-	}
+	_, qmpAddr, _, _ := runtime.ResolveQMPEndpoint(profile)
 
-	_, qmpAddr, qmpArg, qmpErr := runtime.ResolveQMPEndpoint(cfg)
-	if qmpErr != nil {
-		used := runtime.CollectUsedQMPPorts(config.GetStandardPaths().Machines)
-		qmpPort, allocErr := runtime.AllocateFreePortInRange(cfg.QMP.Host, runtime.DefaultQMPPortStart, runtime.DefaultQMPPortEnd, used)
-		if allocErr != nil {
-			qmpPort, err = runtime.FindFreePort()
-			if err != nil {
-				fmt.Printf("[ERROR] Failed to allocate QMP port: %v\n", err)
-				os.Exit(1)
-			}
-		}
-		host := cfg.QMP.Host
-		if host == "" {
-			host = runtime.DefaultQMPHost
-		}
-		qmpAddr = net.JoinHostPort(host, strconv.Itoa(qmpPort))
-		qmpArg = "tcp:" + qmpAddr
-		fmt.Printf("[WARN] No qmp.port or qmp.socket set in vm.yaml; using ephemeral %s ('uvm status'/'uvm stop' will not discover this VM automatically).\n", qmpAddr)
-	}
-
-	qemuArgs, err := compiler.Compile(cfg, env.ShareDir, qmpArg)
+	qemuArgs, err := compiler.Compile(profile)
 	if err != nil {
 		fmt.Printf("[ERROR] Compilation failed: %v\n", err)
 		os.Exit(1)
@@ -333,41 +310,39 @@ func handleStart(args []string) {
 		targetExe = env.QemuExeW
 	}
 
-	if err := supervisor.EnsureRuntimeAssets(cfg, env, vmDir, *dryRun); err != nil {
+	if err := supervisor.EnsureRuntimeAssets(profile, env, vmDir, *dryRun); err != nil {
 		fmt.Printf("[ERROR] %v\n", err)
 		os.Exit(1)
 	}
 
-	gpuSel := supervisor.ResolveGPUSelection(cfg.Graphics.GPUPreference)
+	var envSlice []string
+	for k, v := range profile.Env {
+		envSlice = append(envSlice, k+"="+v)
+	}
 
 	if *dryRun {
-		fmt.Println("[DRY-RUN] Compiled QEMU Command:")
-		if len(gpuSel.Env) > 0 {
-			fmt.Printf("[DRY-RUN] GPU Selection (%s, power=%s): %s -> %s\n",
-				gpuSel.Resolved, gpuSel.PowerSource, gpuSel.AdapterName, strings.Join(gpuSel.Env, " "))
-		}
+		fmt.Printf("[DRY-RUN] Profile '%s' QEMU Command:\n", profile.Name)
 		fmt.Printf("%s %s\n", targetExe, strings.Join(qemuArgs, " "))
 		return
 	}
 
 	if !*gui {
-		supervisor.PrintHardwareBanner(cfg, targetExe, qmpAddr)
-		if len(gpuSel.Env) > 0 {
-			fmt.Printf("GPU      : %s (%s, power=%s)\n", gpuSel.AdapterName, gpuSel.Resolved, gpuSel.PowerSource)
-		}
-		fmt.Printf("Starting %s VM with %s...\n", cfg.Name, filepath.Base(targetExe))
+		supervisor.PrintHardwareBanner(cfg, profile, targetExe, qmpAddr)
+		fmt.Printf("Starting %s (profile: %s) with %s...\n", cfg.Name, profile.Name, filepath.Base(targetExe))
 	}
 
-	var logTarget string
-	if cfg.Logging.Enabled && cfg.Logging.QemuLog != "" && cfg.Logging.QemuLog != "none" {
-		logTarget = cfg.Logging.QemuLog
+	profileRelDir := config.ProfileDir(profile.Name)
+	if err := os.MkdirAll(filepath.Join(vmDir, profileRelDir), 0750); err != nil { //nolint:gosec // G703: profileRelDir sanitized by config.ProfileDir
+		fmt.Printf("[ERROR] Failed to create profile directory: %v\n", err)
+		os.Exit(1)
 	}
+	logTarget := filepath.Join(profileRelDir, "qemu.log")
 
 	launchOpts := supervisor.LaunchOptions{
 		VMName:     cfg.Name,
 		Executable: targetExe,
 		Args:       qemuArgs,
-		Env:        gpuSel.Env,
+		Env:        envSlice,
 		WorkDir:    vmDir,
 		LogFile:    logTarget,
 		GuiMode:    *gui,
@@ -397,13 +372,19 @@ func handleStop(args []string) {
 		os.Exit(1)
 	}
 
-	qmpNet, qmpAddr, _, err := runtime.ResolveQMPEndpoint(cfg)
+	profile, err := selectProfileForVM(cfg, "")
 	if err != nil {
 		fmt.Printf("[ERROR] %v\n", err)
 		os.Exit(1)
 	}
 
-	fmt.Printf("Sending ACPI powerdown signal to '%s' via QMP (%s)...\n", cfg.Name, qmpAddr)
+	qmpNet, qmpAddr, _, err := runtime.ResolveQMPEndpoint(profile)
+	if err != nil {
+		fmt.Printf("[ERROR] %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Printf("Sending ACPI powerdown signal to '%s' (profile: %s) via QMP (%s)...\n", cfg.Name, profile.Name, qmpAddr)
 	client := supervisor.NewQMPClientWithNetwork(qmpNet, qmpAddr)
 	if err := client.Powerdown(); err != nil {
 		fmt.Printf("[INFO] %v\n", err)
@@ -429,8 +410,14 @@ func handleStatus(args []string) {
 		os.Exit(1)
 	}
 
-	fmt.Printf("Checking status for '%s' in: %s\n", cfg.Name, vmDir)
-	qmpNet, qmpAddr, _, err := runtime.ResolveQMPEndpoint(cfg)
+	profile, err := selectProfileForVM(cfg, "")
+	if err != nil {
+		fmt.Printf("[ERROR] %v\n", err)
+		os.Exit(1)
+	}
+
+	fmt.Printf("Checking status for '%s' (profile: %s) in: %s\n", cfg.Name, profile.Name, vmDir)
+	qmpNet, qmpAddr, _, err := runtime.ResolveQMPEndpoint(profile)
 	if err != nil {
 		fmt.Printf("Status: UNKNOWN (%v)\n", err)
 		return
@@ -472,65 +459,28 @@ func handleLogs(args []string) {
 
 	cfg, loadErr := config.LoadVMConfig(cfgFile)
 	if loadErr != nil {
-		fmt.Printf("[WARN] Could not parse %s (%v); falling back to default log filenames.\n", cfgFile, loadErr)
+		fmt.Printf("[ERROR] Could not parse %s: %v\n", cfgFile, loadErr)
+		os.Exit(1)
 	}
 
-	resolveLogPath := func(configured, fallback string) string {
-		name := configured
-		if name == "" || name == "none" {
-			name = fallback
-		}
-		if filepath.IsAbs(name) {
-			return name
-		}
-		return filepath.Join(vmDir, name)
+	profile, err := selectProfileForVM(cfg, "")
+	if err != nil {
+		fmt.Printf("[ERROR] %v\n", err)
+		os.Exit(1)
 	}
 
+	logName := "qemu.log"
 	if showSerial {
-		cfgSerial := ""
-		if cfg != nil {
-			cfgSerial = cfg.Logging.SerialLog
-		}
-		serialFile := resolveLogPath(cfgSerial, "serial0.log")
-		data, err := os.ReadFile(serialFile) //nolint:gosec // G703: user-configured log path
-		if err != nil {
-			legacyFile := filepath.Join(vmDir, "serial.log")
-			data, err = os.ReadFile(legacyFile) //nolint:gosec // G703: legacy log inside vmDir
-			if err != nil {
-				fmt.Printf("No guest serial console log found at %s\n", serialFile)
-				fmt.Println("[Note] Serial logging is opt-in. To enable it, set in your vm.yaml:")
-				fmt.Println("  logging:")
-				fmt.Println("    enabled: true")
-				return
-			}
-			serialFile = legacyFile
-		}
-		fmt.Printf("=== Guest Serial Console Log (%s) ===\n\n", filepath.Base(serialFile))
-		fmt.Println(string(data))
+		logName = "serial0.log"
+	}
+	logFile := filepath.Join(vmDir, config.ProfileDir(profile.Name), logName)
+	data, err := os.ReadFile(logFile) //nolint:gosec // G703: profile log inside vmDir
+	if err != nil {
+		fmt.Printf("No log found at %s\n", logFile)
 		return
 	}
-
-	cfgQemu := ""
-	if cfg != nil {
-		cfgQemu = cfg.Logging.QemuLog
-	}
-	logFile := resolveLogPath(cfgQemu, "qemu.log")
-	data, err := os.ReadFile(logFile) //nolint:gosec // G703: user-configured log path
-	if err != nil {
-		legacyFile := filepath.Join(vmDir, "vm.log")
-		data, err = os.ReadFile(legacyFile) //nolint:gosec // G703: legacy log inside vmDir
-		if err != nil {
-			fmt.Printf("No hypervisor log found at %s\n", logFile)
-			fmt.Println("[Note] Hypervisor logging is opt-in. To enable persistent logs, set in your vm.yaml:")
-			fmt.Println("  logging:")
-			fmt.Println("    enabled: true")
-			return
-		}
-		logFile = legacyFile
-	}
-	fmt.Printf("=== QEMU Hypervisor Log (%s) ===\n\n", filepath.Base(logFile))
+	fmt.Printf("=== %s (%s) ===\n\n", logName, profile.Name)
 	fmt.Println(string(data))
-	fmt.Printf("[Tip] To view guest kernel serial console logs, run: uvm logs %s --serial\n", target)
 }
 
 type createCLIOptions struct {
@@ -636,15 +586,10 @@ func handleCreate(args []string) {
 
 	fmt.Printf("\nCreated virtual machine '%s':\n", loaded.Name)
 	fmt.Printf("  Config  : %s\n", destPath)
-	fmt.Printf("  Schema  : v%s (minimal neutral fallback)\n", loaded.Version)
-	fmt.Printf("  Runtime : %s@%s\n", loaded.Runtime.Flavor, loaded.Runtime.Version)
-	fmt.Printf("  QMP     : %s:%d\n", loaded.QMP.Host, loaded.QMP.Port)
+	fmt.Printf("  Schema  : v%s (profiles + raw QEMU args)\n", loaded.Version)
+	fmt.Printf("  Profiles: %d\n", len(loaded.Profiles))
 	fmt.Println("\nNext steps:")
-	if loaded.Runtime.Flavor == template.PlaceholderFlavor {
-		fmt.Printf("  1. Set runtime.flavor in %s (e.g. \"owner/repo\")\n", destPath)
-	} else {
-		fmt.Printf("  1. Review or edit config   : %s\n", destPath)
-	}
+	fmt.Printf("  1. Review or edit config   : %s\n", destPath)
 	fmt.Printf("  2. Preview QEMU flags      : uvm start %s --dry-run\n", loaded.Name)
 	fmt.Printf("  3. Boot & create disk image: uvm start %s\n", loaded.Name)
 	fmt.Println("  Tip (editors & AI tools)   : run 'uvm schema' offline, or read https://github.com/jetzed/uvm/blob/main/docs/specification.md")
@@ -691,22 +636,6 @@ func handleDoctor() {
 	fmt.Println("------------------------------------------------------------------------------")
 }
 
-func resolveBinInstallDir(goos string) string {
-	home, _ := os.UserHomeDir()
-	if goos == "windows" {
-		localAppData := os.Getenv("LOCALAPPDATA")
-		if localAppData == "" {
-			localAppData = filepath.Join(home, "AppData", "Local")
-		}
-		// Microsoft FOLDERID_UserProgramFiles convention separates executables from data.
-		return filepath.Join(localAppData, "Programs", "uvm")
-	}
-	if xdgBin := os.Getenv("XDG_BIN_HOME"); xdgBin != "" {
-		return xdgBin
-	}
-	return filepath.Join(home, ".local", "bin")
-}
-
 func sameFilePath(a, b, goos string) bool {
 	ca, cb := filepath.Clean(a), filepath.Clean(b)
 	if goos == "windows" {
@@ -715,7 +644,12 @@ func sameFilePath(a, b, goos string) bool {
 	return ca == cb
 }
 
-func handleSetup() {
+func handleSetup(args []string) {
+	fs := flag.NewFlagSet("setup", flag.ExitOnError)
+	force := fs.Bool("force", false, "Overwrite installed binary even if it is the same or newer version")
+	fs.BoolVar(force, "f", false, "Alias for --force")
+	_ = fs.Parse(args)
+
 	exePath, err := os.Executable()
 	if err != nil {
 		fmt.Printf("[ERROR] %v\n", err)
@@ -728,7 +662,7 @@ func handleSetup() {
 		os.Exit(1)
 	}
 
-	binDir := resolveBinInstallDir(goruntime.GOOS)
+	binDir := config.ResolveBinInstallDir(goruntime.GOOS)
 	if err := os.MkdirAll(binDir, 0750); err != nil {
 		fmt.Printf("[ERROR] Failed to create install directory %s: %v\n", binDir, err)
 		os.Exit(1)
@@ -740,37 +674,30 @@ func handleSetup() {
 		return
 	}
 
-	data, err := os.ReadFile(absSrc)
-	if err != nil {
-		fmt.Printf("[ERROR] Failed to read current executable: %v\n", err)
-		os.Exit(1)
+	if !*force {
+		if existingVer, ok := probeBinaryVersion(dest); ok {
+			curSV, curErr := updater.ParseSemVer(version.Version)
+			extSV, extErr := updater.ParseSemVer(existingVer)
+			if curErr == nil && extErr == nil && extSV.Compare(curSV) > 0 {
+				fmt.Printf("[INFO] Installed version (%s) is newer than running (%s); keeping installed copy. Use 'uvm setup --force' to overwrite.\n", existingVer, version.Version)
+				return
+			}
+			if curErr == nil && extErr == nil && extSV.Compare(curSV) == 0 {
+				fmt.Printf("UVM %s is already installed at: %s (use --force to overwrite).\n", existingVer, dest)
+				return
+			}
+		}
 	}
 
-	tmpFile, err := os.CreateTemp(binDir, ".uvm-install-*")
-	if err != nil {
-		fmt.Printf("[ERROR] Failed to create temporary file in %s: %v\n", binDir, err)
-		os.Exit(1)
-	}
-	tmpPath := tmpFile.Name()
-	if _, err := tmpFile.Write(data); err != nil {
-		_ = tmpFile.Close()
-		_ = os.Remove(tmpPath)
-		fmt.Printf("[ERROR] Failed to write temporary binary: %v\n", err)
-		os.Exit(1)
-	}
-	if err := tmpFile.Chmod(0755); err != nil {
-		_ = tmpFile.Close()
-		_ = os.Remove(tmpPath)
-		fmt.Printf("[ERROR] Failed to set executable permissions: %v\n", err)
-		os.Exit(1)
-	}
-	if err := tmpFile.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		fmt.Printf("[ERROR] Failed to finalize temporary binary: %v\n", err)
-		os.Exit(1)
-	}
-	if err := os.Rename(tmpPath, dest); err != nil {
-		_ = os.Remove(tmpPath)
+	if err := updater.Apply(updater.Options{
+		GOOS:       goruntime.GOOS,
+		GOARCH:     goruntime.GOARCH,
+		CurrentExe: absSrc,
+		InstallDir: binDir,
+	}, &updater.Plan{
+		Action:      updater.ActionCopyLocal,
+		InstallPath: dest,
+	}); err != nil {
 		fmt.Printf("[ERROR] Failed to install binary to %s: %v\n", dest, err)
 		os.Exit(1)
 	}
@@ -785,6 +712,211 @@ func handleSetup() {
 		}
 	} else {
 		fmt.Println("Ensure this directory is added to your PATH environment variable.")
+	}
+}
+
+func probeBinaryVersion(binPath string) (string, bool) {
+	if _, err := os.Stat(binPath); err != nil {
+		return "", false
+	}
+	out, err := exec.Command(binPath, "version").Output() //nolint:gosec // G204: probes user's own installed uvm binary
+	if err != nil {
+		return "", false
+	}
+	fields := strings.Fields(string(out))
+	for i := 0; i+1 < len(fields); i++ {
+		if fields[i] == "version" {
+			return fields[i+1], true
+		}
+	}
+	return "", false
+}
+
+func resolveSelfUpdatePlan() (string, string, updater.Options, *updater.Plan, error) {
+	exePath, err := os.Executable()
+	if err != nil {
+		return "", "", updater.Options{}, nil, err
+	}
+	absExe, err := filepath.Abs(exePath)
+	if err != nil {
+		return "", "", updater.Options{}, nil, fmt.Errorf("failed to resolve executable path: %w", err)
+	}
+
+	opts := updater.Options{
+		Repo:           updater.DefaultRepo,
+		GOOS:           goruntime.GOOS,
+		GOARCH:         goruntime.GOARCH,
+		CurrentExe:     absExe,
+		CurrentVersion: version.Version,
+		TargetExe:      absExe, // Portable upgrades itself; installed upgrades itself.
+		InstallDir:     filepath.Dir(absExe),
+		RequireHTTPS:   true,
+	}
+	plan, err := updater.ResolvePlan(opts)
+	if err != nil {
+		return absExe, filepath.Dir(absExe), opts, nil, err
+	}
+	return absExe, filepath.Dir(absExe), opts, plan, nil
+}
+
+func printUpdatePlan(absExe string, plan *updater.Plan) {
+	fmt.Printf("Mode      : %s\n", config.ExecutionMode())
+	fmt.Printf("Running   : %s (%s)\n", plan.CurrentVersion, absExe)
+	fmt.Printf("GitHub    : %s (%s)\n", plan.LatestVersion, updater.DefaultRepo)
+	fmt.Printf("Action    : %s — %s\n", plan.Action, plan.Reason)
+}
+
+func handleUpdate() {
+	fmt.Printf("Mode: %s\n", config.ExecutionMode())
+	fmt.Println("Updating unified catalog (UVM + runtimes)...")
+
+	var uvmEntry *runtime.CatalogUVMEntry
+	absExe, _, _, plan, err := resolveSelfUpdatePlan()
+	if err != nil {
+		fmt.Printf("[WARN] Could not check UVM release version: %v\n", err)
+		uvmEntry = &runtime.CatalogUVMEntry{
+			CurrentVersion: version.Version,
+			Error:          err.Error(),
+		}
+	} else {
+		printUpdatePlan(absExe, plan)
+		uvmEntry = &runtime.CatalogUVMEntry{
+			CurrentVersion:  plan.CurrentVersion,
+			LatestTag:       plan.LatestVersion,
+			UpdateAvailable: plan.Action != updater.ActionNoop,
+		}
+	}
+
+	fmt.Println()
+	cat := refreshAndSaveCatalog(uvmEntry)
+	if cat == nil {
+		return
+	}
+
+	var upgradable int
+	if uvmEntry.UpdateAvailable {
+		upgradable++
+	}
+	for _, r := range cat.Repos {
+		if r.UpdateAvailable {
+			upgradable++
+		}
+	}
+	if upgradable > 0 {
+		fmt.Printf("\n%d upgrade(s) available. Run 'uvm upgrade' (or 'uvm upgrade --check' to preview).\n", upgradable)
+	} else {
+		fmt.Println("\nEverything is up to date.")
+	}
+}
+
+func handleUpgrade(args []string) {
+	fs := flag.NewFlagSet("upgrade", flag.ExitOnError)
+	checkOnly := fs.Bool("check", false, "Print planned upgrades without modifying files")
+	fs.BoolVar(checkOnly, "dry-run", false, "Alias for --check")
+	_ = fs.Parse(args)
+
+	target := ""
+	if fs.NArg() > 0 {
+		target = strings.TrimSpace(fs.Arg(0))
+	}
+
+	lowerTarget := strings.ToLower(target)
+	upgradeSelfOnly := lowerTarget == "self" || lowerTarget == "uvm"
+	upgradeAll := target == "" || lowerTarget == "all"
+
+	if !upgradeAll && !upgradeSelfOnly {
+		// Selective runtime upgrade: `uvm upgrade owner/repo`
+		owner, repo, err := config.ParseRepoFlavor(target)
+		if err != nil {
+			fmt.Printf("[ERROR] Invalid upgrade target %q (use 'self', 'all', or 'owner/repo'): %v\n", target, err)
+			os.Exit(1)
+		}
+		fullRepo := owner + "/" + repo
+		if *checkOnly {
+			fmt.Printf("[DRY-RUN] Would check and install/upgrade runtime %s@latest into %s\n", fullRepo, config.GetStandardPaths().Runtimes)
+			return
+		}
+		rtCfg := config.RuntimeConfig{Flavor: fullRepo, Version: "latest"}
+		fmt.Printf("Upgrading runtime %s to latest (SHA-256 verified)...\n", fullRepo)
+		env, err := runtime.EnsureRuntimeWithBase(rtCfg, hostQEMUArch(), config.GetStandardPaths().Runtimes)
+		if err != nil {
+			fmt.Printf("[ERROR] Runtime upgrade failed for %s: %v\n", fullRepo, err)
+			os.Exit(1)
+		}
+		fmt.Printf("Runtime %s ready: %s\n", fullRepo, env.QemuExe)
+		_ = refreshAndSaveCatalog(nil)
+		return
+	}
+
+	// 1. Check/upgrade UVM itself in place.
+	absExe, _, opts, plan, err := resolveSelfUpdatePlan()
+	if err != nil {
+		fmt.Printf("[ERROR] Failed to check UVM release: %v\n", err)
+		os.Exit(1)
+	}
+	printUpdatePlan(absExe, plan)
+
+	if !*checkOnly && plan.Action != updater.ActionNoop {
+		fmt.Printf("Downloading and verifying %s (SHA-256)...\n", plan.AssetName)
+		if err := updater.Apply(opts, plan); err != nil {
+			fmt.Printf("[ERROR] UVM upgrade failed: %v\n", err)
+			os.Exit(1)
+		}
+		fmt.Printf("Upgraded UVM (%s mode) at %s to %s.\n", config.ExecutionMode(), plan.InstallPath, plan.TargetVersion)
+	}
+
+	if upgradeSelfOnly {
+		return
+	}
+
+	// 2. Check/upgrade outdated installed runtimes from catalog.json.
+	catPath := runtime.CatalogPath()
+	cat, err := runtime.LoadCatalog(catPath)
+	if err != nil {
+		fmt.Printf("[WARN] Could not load %s: %v\n", catPath, err)
+		return
+	}
+	if cat == nil {
+		fmt.Println("\n[INFO] No catalog.json found yet. Run 'uvm update' first to check installed runtimes.")
+		return
+	}
+
+	var outdated []runtime.CatalogRepoEntry
+	for _, r := range cat.Repos {
+		if len(r.InstalledVersions) > 0 && r.UpdateAvailable && r.LatestTag != "" {
+			outdated = append(outdated, r)
+		}
+	}
+	if len(outdated) == 0 {
+		fmt.Println("\nAll installed runtimes are up to date.")
+		return
+	}
+
+	fmt.Printf("\nOutdated installed runtimes (%d):\n", len(outdated))
+	runtimesDir := config.GetStandardPaths().Runtimes
+	arch := hostQEMUArch()
+	var updatedAny bool
+	for _, r := range outdated {
+		if *checkOnly {
+			fmt.Printf("  • %s: %s -> %s (would download & verify SHA-256)\n", r.Repo, strings.Join(r.InstalledVersions, ", "), r.LatestTag)
+			continue
+		}
+		fmt.Printf("  • Upgrading %s (%s -> %s)...\n", r.Repo, strings.Join(r.InstalledVersions, ", "), r.LatestTag)
+		rtCfg := config.RuntimeConfig{Flavor: r.Repo, Version: r.LatestTag}
+		if _, err := runtime.EnsureRuntimeWithBase(rtCfg, arch, runtimesDir); err != nil {
+			fmt.Printf("    [ERROR] Failed to upgrade %s: %v\n", r.Repo, err)
+			continue
+		}
+		updatedAny = true
+	}
+
+	if updatedAny {
+		fmt.Println("\nRefreshing catalog.json...")
+		_ = refreshAndSaveCatalog(&runtime.CatalogUVMEntry{
+			CurrentVersion:  plan.TargetVersion,
+			LatestTag:       plan.LatestVersion,
+			UpdateAvailable: false,
+		})
 	}
 }
 

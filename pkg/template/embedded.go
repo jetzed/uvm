@@ -71,10 +71,10 @@ func RenderMinimal(opts RenderOptions) (string, error) {
 	out = strings.Replace(out, `name: "my-vm"`, fmt.Sprintf(`name: %q`, opts.Name), 1)
 	out = strings.Replace(out, `flavor: "owner/repo"`, fmt.Sprintf(`flavor: %q`, flavor), 1)
 	if asset != "" {
-		out = strings.Replace(out, `version: "latest"`, fmt.Sprintf("version: %q\n  asset: %q", version, asset), 1)
+		out = strings.Replace(out, `      version: "latest"`, fmt.Sprintf("      version: %q\n      asset: %q", version, asset), 1)
 	} else {
-		out = strings.Replace(out, `version: "latest"`, fmt.Sprintf(`version: %q`, version), 1)
+		out = strings.Replace(out, `      version: "latest"`, fmt.Sprintf(`      version: %q`, version), 1)
 	}
-	out = strings.Replace(out, `port: 44000`, "port: "+strconv.Itoa(qmpPort), 1)
+	out = strings.Replace(out, `127.0.0.1:44000`, "127.0.0.1:"+strconv.Itoa(qmpPort), 1)
 	return out, nil
 }

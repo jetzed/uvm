@@ -35,7 +35,7 @@ func TestAllocateFreePortInRangeAndCollectUsed(t *testing.T) {
 	if err := os.MkdirAll(vmDir, 0750); err != nil {
 		t.Fatalf("mkdir failed: %v", err)
 	}
-	vmYAML := "version: \"2\"\nname: box1\nruntime:\n  flavor: owner/repo\nqmp:\n  host: 127.0.0.1\n  port: 44123\n"
+	vmYAML := "version: \"3\"\nname: box1\nprofiles:\n  - name: base\n    runtime:\n      flavor: owner/repo\n    args:\n      - \"-qmp tcp:127.0.0.1:44123,server,nowait\"\n"
 	if err := os.WriteFile(filepath.Join(vmDir, "vm.yaml"), []byte(vmYAML), 0600); err != nil {
 		t.Fatalf("write vm.yaml failed: %v", err)
 	}
@@ -47,20 +47,20 @@ func TestAllocateFreePortInRangeAndCollectUsed(t *testing.T) {
 }
 
 func TestResolveQMPEndpoint(t *testing.T) {
-	cfgTCP := &config.VMConfig{QMP: config.QMPConfig{Host: "127.0.0.1", Port: 44010}}
+	cfgTCP := &config.ProfileConfig{Args: []string{"-qmp tcp:127.0.0.1:44010,server,nowait"}}
 	netType, addr, arg, err := ResolveQMPEndpoint(cfgTCP)
 	if err != nil || netType != "tcp" || addr != "127.0.0.1:44010" || arg != "tcp:127.0.0.1:44010" {
 		t.Errorf("unexpected TCP QMP endpoint resolution: (%s, %s, %s, %v)", netType, addr, arg, err)
 	}
 
-	cfgUnix := &config.VMConfig{QMP: config.QMPConfig{Socket: "/tmp/box.sock"}}
+	cfgUnix := &config.ProfileConfig{Args: []string{"-qmp unix:/tmp/box.sock,server,nowait"}}
 	netType, addr, arg, err = ResolveQMPEndpoint(cfgUnix)
 	if err != nil || netType != "unix" || addr != "/tmp/box.sock" || arg != "unix:/tmp/box.sock" {
 		t.Errorf("unexpected Unix QMP endpoint resolution: (%s, %s, %s, %v)", netType, addr, arg, err)
 	}
 
-	if _, _, _, err := ResolveQMPEndpoint(&config.VMConfig{}); err == nil {
-		t.Errorf("expected error for empty QMPConfig")
+	if _, _, _, err := ResolveQMPEndpoint(&config.ProfileConfig{}); err == nil {
+		t.Errorf("expected error for empty QMP endpoint")
 	}
 }
 
@@ -110,11 +110,8 @@ func TestResolveEnvironmentStrictStoreAndOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	cfg := &config.VMConfig{
-		Machine: config.MachineConfig{Arch: "x86_64"},
-		Runtime: config.RuntimeConfig{Flavor: "cmspam/winq-emu", Version: "alpha10"},
-	}
-	if _, err := resolveEnvironmentIn(cfg, runtimes); err == nil {
+	rt := config.RuntimeConfig{Flavor: "cmspam/winq-emu", Version: "alpha10"}
+	if _, err := resolveEnvironmentIn(rt, "x86_64", runtimes); err == nil {
 		t.Fatal("expected flat and 3-level legacy folders to be ignored")
 	}
 
@@ -132,7 +129,7 @@ func TestResolveEnvironmentStrictStoreAndOverride(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	env, err := resolveEnvironmentIn(cfg, runtimes)
+	env, err := resolveEnvironmentIn(rt, "x86_64", runtimes)
 	if err != nil {
 		t.Fatalf("resolveEnvironmentIn failed: %v", err)
 	}
@@ -148,20 +145,18 @@ func TestResolveEnvironmentStrictStoreAndOverride(t *testing.T) {
 	if err := os.WriteFile(filepath.Join(pkg2Bin, "qemu-system-x86_64"+suffix), []byte("alt"), 0600); err != nil {
 		t.Fatal(err)
 	}
-	if _, err := resolveEnvironmentIn(cfg, runtimes); err == nil {
+	if _, err := resolveEnvironmentIn(rt, "x86_64", runtimes); err == nil {
 		t.Fatal("expected ambiguity error when multiple asset-stem dirs exist")
 	}
-	cfg.Runtime.Asset = "winq-emu-alt.zip"
-	envAlt, err := resolveEnvironmentIn(cfg, runtimes)
+	rt.Asset = "winq-emu-alt.zip"
+	envAlt, err := resolveEnvironmentIn(rt, "x86_64", runtimes)
 	if err != nil || envAlt.QemuExe != filepath.Join(pkg2Bin, "qemu-system-x86_64"+suffix) {
 		t.Fatalf("expected runtime.asset to select winq-emu-alt, got (%+v, %v)", envAlt, err)
 	}
 
 	// Missing explicit executable must fail instead of falling through.
-	cfgBadOverride := &config.VMConfig{
-		Runtime: config.RuntimeConfig{Executable: filepath.Join(t.TempDir(), "missing-qemu")},
-	}
-	if _, err := resolveEnvironmentIn(cfgBadOverride, runtimes); err == nil {
+	rtBadOverride := config.RuntimeConfig{Executable: filepath.Join(t.TempDir(), "missing-qemu")}
+	if _, err := resolveEnvironmentIn(rtBadOverride, "x86_64", runtimes); err == nil {
 		t.Errorf("expected error for missing runtime.executable override")
 	}
 }
@@ -184,11 +179,8 @@ func TestResolveEnvironmentAcrossPrefersFirstBase(t *testing.T) {
 		}
 	}
 
-	cfg := &config.VMConfig{
-		Machine: config.MachineConfig{Arch: "x86_64"},
-		Runtime: config.RuntimeConfig{Flavor: "owner/repo", Version: "v1.0.0"},
-	}
-	env, matchedBase, err := ResolveEnvironmentAcross(cfg, vmLocal, shared)
+	rt := config.RuntimeConfig{Flavor: "owner/repo", Version: "v1.0.0"}
+	env, matchedBase, err := ResolveEnvironmentAcross(rt, "x86_64", vmLocal, shared)
 	if err != nil {
 		t.Fatalf("ResolveEnvironmentAcross failed: %v", err)
 	}

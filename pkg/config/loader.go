@@ -23,7 +23,7 @@ func LoadVMConfig(filePath string) (*VMConfig, error) {
 	return cfg, nil
 }
 
-// LoadVMConfigRaw reads and unmarshals vm.yaml without applying defaults or validating runtime presence.
+// LoadVMConfigRaw reads and unmarshals vm.yaml without applying defaults or validation.
 func LoadVMConfigRaw(filePath string) (*VMConfig, error) {
 	data, err := os.ReadFile(filePath)
 	if err != nil {
@@ -36,125 +36,20 @@ func LoadVMConfigRaw(filePath string) (*VMConfig, error) {
 	return &cfg, nil
 }
 
-// ApplyDefaults assigns neutral, OS-agnostic defaults to unpopulated fields.
-// No distribution presets, runtime repositories, or guest service ports are assumed.
+// ApplyDefaults fills minimal safe defaults for schema v3 configs.
 func ApplyDefaults(cfg *VMConfig) {
 	if cfg.Version == "" {
 		cfg.Version = SchemaVersion
 	}
-	if cfg.Machine.Arch == "" {
-		cfg.Machine.Arch = "x86_64"
-	}
-	if cfg.Machine.Chipset == "" {
-		if cfg.Machine.Arch == "aarch64" {
-			cfg.Machine.Chipset = "virt"
-		} else {
-			cfg.Machine.Chipset = "q35"
+	for i := range cfg.Profiles {
+		p := &cfg.Profiles[i]
+		if p.Runtime != nil && p.Runtime.Executable == "" && p.Runtime.Flavor != "" && strings.TrimSpace(p.Runtime.Version) == "" {
+			p.Runtime.Version = "latest"
 		}
-	}
-	if cfg.Machine.RTCBase == "" {
-		cfg.Machine.RTCBase = "utc"
-	}
-	if cfg.Runtime.Executable == "" && cfg.Runtime.Flavor != "" && strings.TrimSpace(cfg.Runtime.Version) == "" {
-		cfg.Runtime.Version = "latest"
-	}
-	if cfg.Hardware.CPU.Cores <= 0 {
-		cfg.Hardware.CPU.Cores = 2
-	}
-	if cfg.Hardware.CPU.Sockets <= 0 {
-		cfg.Hardware.CPU.Sockets = 1
-	}
-	if cfg.Hardware.CPU.Threads <= 0 {
-		cfg.Hardware.CPU.Threads = 1
-	}
-	if cfg.Hardware.CPU.Model == "" {
-		cfg.Hardware.CPU.Model = "host"
-	}
-	if cfg.Hardware.Memory.Size == "" {
-		cfg.Hardware.Memory.Size = "4G"
-	}
-	if cfg.Acceleration.Mode == "" {
-		cfg.Acceleration.Mode = "tcg"
-	}
-	if cfg.Acceleration.Backend == "" {
-		cfg.Acceleration.Backend = "auto"
-	}
-	if cfg.Graphics.Mode == "" {
-		cfg.Graphics.Mode = "vga"
-	}
-	if cfg.Graphics.Display == "" {
-		cfg.Graphics.Display = "sdl"
-	}
-	if cfg.Graphics.GL == nil {
-		gl := cfg.Graphics.Mode == "venus-3d" || cfg.Graphics.Mode == "virgl-3d"
-		cfg.Graphics.GL = &gl
-	}
-	if cfg.Graphics.Mode == "venus-3d" && cfg.Graphics.HostMemory == "" {
-		cfg.Graphics.HostMemory = "4G"
-	}
-	if cfg.Firmware.Type == "" {
-		cfg.Firmware.Type = "uefi"
-	}
-	if cfg.Firmware.Type == "uefi" && cfg.Firmware.Vars == "" {
-		if cfg.Machine.Arch == "aarch64" {
-			cfg.Firmware.Vars = "edk2-arm-vars.fd"
-		} else {
-			cfg.Firmware.Vars = "edk2-i386-vars.fd"
-		}
-	}
-	if cfg.Network.Mode == "" {
-		cfg.Network.Mode = "nat"
-	}
-	if cfg.Network.Model == "" {
-		cfg.Network.Model = "virtio-net-pci"
-	}
-	if cfg.Peripherals.Audio == "" {
-		cfg.Peripherals.Audio = "none"
-	}
-	if cfg.Peripherals.AudioBackend == "" {
-		cfg.Peripherals.AudioBackend = "sdl"
-	}
-	if cfg.Peripherals.AudioRate <= 0 {
-		cfg.Peripherals.AudioRate = 48000
-	}
-	if cfg.Peripherals.Pointer == "" {
-		cfg.Peripherals.Pointer = "tablet"
-	}
-	if cfg.Peripherals.Keyboard == "" {
-		cfg.Peripherals.Keyboard = "usb"
-	}
-	if cfg.Peripherals.SharedFolder.HostPath != "" && cfg.Peripherals.SharedFolder.SecurityModel == "" {
-		cfg.Peripherals.SharedFolder.SecurityModel = "mapped-xattr"
-	}
-	if cfg.QMP.Socket == "" && cfg.QMP.Host == "" {
-		cfg.QMP.Host = "127.0.0.1"
-	}
-
-	// Logging defaults: purely opt-in (default is false, zero logs written to disk).
-	if cfg.Logging.Enabled {
-		if cfg.Logging.QemuLog == "" {
-			cfg.Logging.QemuLog = "qemu.log"
-		}
-		if cfg.Logging.SerialLog == "" {
-			cfg.Logging.SerialLog = "serial0.log"
-		}
-	}
-
-	for i := range cfg.Storage.Disks {
-		if cfg.Storage.Disks[i].Format == "" {
-			cfg.Storage.Disks[i].Format = DetectDiskFormat(cfg.Storage.Disks[i].Path)
-		}
-		if cfg.Storage.Disks[i].Interface == "" {
-			cfg.Storage.Disks[i].Interface = "virtio"
-		}
-		if cfg.Storage.Disks[i].Cache == "" {
-			cfg.Storage.Disks[i].Cache = "writeback"
-		}
-		if cfg.Storage.Disks[i].AIO == "" {
-			cfg.Storage.Disks[i].AIO = "threads"
-		}
-		if cfg.Storage.Disks[i].Discard == "" {
-			cfg.Storage.Disks[i].Discard = "unmap"
+		for j := range p.Disks {
+			if p.Disks[j].Format == "" {
+				p.Disks[j].Format = DetectDiskFormat(p.Disks[j].Path)
+			}
 		}
 	}
 }
@@ -190,10 +85,13 @@ func FindVMConfig(dir string) (string, error) {
 	return "", fmt.Errorf("no vm.yaml found in %s", dir)
 }
 
-// GetStandardPaths returns default OS directory hierarchy paths.
+// GetStandardPaths returns OS standard directories in installed mode,
+// or portable directories beside the running executable in portable mode.
 func GetStandardPaths() PathsConfig {
 	home, _ := os.UserHomeDir()
-	return getStandardPathsForOS(
+	return getStandardPathsForMode(
+		IsInstalledMode(),
+		currentExeDir(),
 		runtime.GOOS,
 		home,
 		os.Getenv("LOCALAPPDATA"),

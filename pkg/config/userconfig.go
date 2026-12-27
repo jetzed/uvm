@@ -10,11 +10,19 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// GetUserConfigPath returns the optional global config.yaml path for the current OS.
+// GetUserConfigPath returns the optional global config.yaml path in installed mode,
+// or config.yaml beside the running executable in portable mode.
 // UVM never creates this file automatically.
 func GetUserConfigPath() string {
 	home, _ := os.UserHomeDir()
-	return getUserConfigPathForOS(runtime.GOOS, home, os.Getenv("LOCALAPPDATA"), os.Getenv("XDG_CONFIG_HOME"))
+	return getUserConfigPathForMode(
+		IsInstalledMode(),
+		currentExeDir(),
+		runtime.GOOS,
+		home,
+		os.Getenv("LOCALAPPDATA"),
+		os.Getenv("XDG_CONFIG_HOME"),
+	)
 }
 
 func getUserConfigPathForOS(goos, home, localAppData, xdgConfigHome string) string {
