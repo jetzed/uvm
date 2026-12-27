@@ -85,10 +85,13 @@ func FindVMConfig(dir string) (string, error) {
 	return "", fmt.Errorf("no vm.yaml found in %s", dir)
 }
 
-// GetStandardPaths returns default OS directory hierarchy paths.
+// GetStandardPaths returns OS standard directories in installed mode,
+// or portable directories beside the running executable in portable mode.
 func GetStandardPaths() PathsConfig {
 	home, _ := os.UserHomeDir()
-	return getStandardPathsForOS(
+	return getStandardPathsForMode(
+		IsInstalledMode(),
+		currentExeDir(),
 		runtime.GOOS,
 		home,
 		os.Getenv("LOCALAPPDATA"),

@@ -34,7 +34,7 @@ func printRuntimeHelp() {
 	fmt.Println(`Usage: uvm runtime <command>
 
 COMMANDS:
-  update    Refresh runtime-catalog.json from known repos (installed, VM configs, config.yaml)
+  update    Refresh catalog.json from known repos (installed, VM configs, config.yaml)
   list      Show cached catalog status (installed, updates available, downloadable archives)`)
 }
 

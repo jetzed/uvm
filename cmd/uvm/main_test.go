@@ -6,6 +6,8 @@ import (
 	"reflect"
 	"strings"
 	"testing"
+
+	"github.com/jetzed/uvm/pkg/config"
 )
 
 func TestSeparatePositionalAndFlags(t *testing.T) {
@@ -37,12 +39,12 @@ func TestSeparatePositionalAndFlags(t *testing.T) {
 }
 
 func TestResolveBinInstallDir(t *testing.T) {
-	winDir := resolveBinInstallDir("windows")
+	winDir := config.ResolveBinInstallDir("windows")
 	wantSuffix := filepath.Join("Programs", "uvm")
 	if !strings.HasSuffix(winDir, wantSuffix) {
 		t.Errorf("expected windows install dir ending with %q (FOLDERID_UserProgramFiles), got %q", wantSuffix, winDir)
 	}
-	linuxDir := resolveBinInstallDir("linux")
+	linuxDir := config.ResolveBinInstallDir("linux")
 	if filepath.Base(linuxDir) != "bin" {
 		t.Errorf("expected linux bin dir ending with bin, got %s", linuxDir)
 	}

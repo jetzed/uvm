@@ -15,12 +15,12 @@ import (
 
 const (
 	// CatalogFileName is stored under PathsConfig.Cache (never inside user config).
-	CatalogFileName = "runtime-catalog.json"
+	CatalogFileName = "catalog.json"
 	// DefaultCatalogRefreshInterval defines the 7-day periodic staleness threshold.
 	DefaultCatalogRefreshInterval = 7 * 24 * time.Hour
-	// DefaultCatalogURL points to the repository's curated external runtime catalog.
+	// DefaultCatalogURL points to the repository's curated external catalog.
 	// Override or disable it by setting catalog_urls in config.yaml (catalog_urls: []).
-	DefaultCatalogURL = "https://raw.githubusercontent.com/jetzed/uvm/main/catalog/runtimes.json"
+	DefaultCatalogURL = "https://raw.githubusercontent.com/jetzed/uvm/main/catalog/catalog.json"
 )
 
 // CatalogAsset records a downloadable runtime archive discovered for a release.
@@ -49,12 +49,12 @@ type Catalog struct {
 	Repos               []CatalogRepoEntry `json:"repos"`
 }
 
-// CatalogPath returns the standard OS cache path for runtime-catalog.json.
+// CatalogPath returns the cache path for catalog.json (OS cache when installed, <exeDir>/cache when portable).
 func CatalogPath() string {
 	return filepath.Join(config.GetStandardPaths().Cache, CatalogFileName)
 }
 
-// LoadCatalog reads runtime-catalog.json if present, returning (nil, nil) if absent.
+// LoadCatalog reads catalog.json if present, returning (nil, nil) if absent.
 func LoadCatalog(path string) (*Catalog, error) {
 	data, err := os.ReadFile(path)
 	if err != nil {
@@ -70,7 +70,7 @@ func LoadCatalog(path string) (*Catalog, error) {
 	return &cat, nil
 }
 
-// SaveCatalog writes runtime-catalog.json atomically into path.
+// SaveCatalog writes catalog.json atomically into path.
 func SaveCatalog(path string, cat *Catalog) error {
 	if err := os.MkdirAll(filepath.Dir(path), 0750); err != nil {
 		return err

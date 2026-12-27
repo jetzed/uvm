@@ -26,6 +26,8 @@
 | **Machines** | `%USERPROFILE%\uvm\machines\<vm-name>\` | `$XDG_DATA_HOME/uvm/machines/<vm-name>/` |
 | **Cache** | `%LOCALAPPDATA%\uvm\cache\` | `$XDG_CACHE_HOME/uvm/` |
 
+> **Portable-by-default (ADR-0016):** When running outside the standard install directory above, UVM operates in portable mode automatically—storing `machines/`, `runtimes/`, `cache/catalog.json`, and optional `config.yaml` directly beside the executable with zero OS-folder writes. Run `uvm setup` to install/upgrade into the standard user directory.
+
 > **CI note:** Automated CI runs tests on `ubuntu-latest`, `windows-latest`, and `macos-latest`, lints on both Ubuntu and Windows (`golangci-lint`), validates workflows (`actionlint`), and checks local Markdown links. Releases publish cross-platform archives, `SHA256SUMS`, an SPDX JSON SBOM, and GitHub build provenance attestations.
 
 ---
@@ -33,13 +35,13 @@
 ## Quick Start
 
 ```bash
-# Install CLI binary to per-user executable folder
-uvm setup
+# Install/upgrade running binary into standard per-user executable folder
+uvm setup [--force]
 
-# Refresh catalog and check for UVM CLI updates (no binary changes, apt-style)
+# Refresh catalog.json and check for UVM CLI updates (no binary changes, apt-style)
 uvm update
 
-# Install/upgrade UVM CLI safely (compares running, installed, and GitHub latest)
+# Upgrade the currently running copy in place (portable or installed)
 uvm upgrade --check
 uvm upgrade
 

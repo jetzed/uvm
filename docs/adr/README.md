@@ -23,3 +23,4 @@ We follow the [MADR (Markdown Architecture Decision Records)](https://adr.github
 | [ADR-0013](0013-module-identity-and-default-catalog.md) | Canonical Module Identity, Curated Catalog URL, and Pinned Supply Chain | 2026-12-22 | Accepted |
 | [ADR-0014](0014-vm-yaml-schema-v3-profiles.md) | `vm.yaml` Schema v3 with Inheritable Profiles and Raw QEMU Args | 2026-12-27 | Accepted |
 | [ADR-0015](0015-self-update-command.md) | Verified Three-Way Self-Upgrade (`uvm update` & `uvm upgrade`) | 2026-12-27 | Accepted |
+| [ADR-0016](0016-portable-default-and-unified-catalog.md) | Portable-by-Default Execution Mode and Unified `catalog.json` | 2026-12-27 | Accepted |

@@ -51,6 +51,7 @@ type Options struct {
 	GOARCH           string
 	CurrentExe       string
 	CurrentVersion   string
+	TargetExe        string // Optional explicit target binary for strict in-place self-upgrade (portable or installed)
 	InstallDir       string
 	InstalledVersion string // Optional pre-probed version override (primarily for tests)
 	ProbeInstalled   func(installPath string) (string, error)
@@ -138,7 +139,51 @@ func ResolvePlan(opts Options) (*Plan, error) {
 	}
 
 	installPath := filepath.Join(opts.InstallDir, BinaryName(opts.GOOS))
+	if opts.TargetExe != "" {
+		installPath = opts.TargetExe
+	}
 	CleanupStaleOld(installPath)
+
+	apiURL := fmt.Sprintf("%s/repos/%s/releases/latest", strings.TrimRight(opts.APIBase, "/"), opts.Repo)
+	rel, err := fetchRelease(opts, apiURL)
+	if err != nil {
+		return nil, err
+	}
+	latestVer, err := ParseSemVer(rel.TagName)
+	if err != nil {
+		return nil, fmt.Errorf("invalid latest GitHub release tag %q: %w", rel.TagName, err)
+	}
+
+	// Strict in-place mode: upgrade only TargetExe (portable updates itself; installed updates itself).
+	if opts.TargetExe != "" {
+		plan := &Plan{
+			CurrentVersion:   curVer.Raw,
+			InstalledVersion: curVer.Raw,
+			LatestVersion:    latestVer.Raw,
+			InstallPath:      installPath,
+		}
+		if curVer.Compare(latestVer) >= 0 {
+			plan.Action = ActionNoop
+			plan.TargetVersion = curVer.Raw
+			plan.Reason = fmt.Sprintf("running version %s is already up to date (latest: %s)", curVer.Raw, latestVer.Raw)
+			return plan, nil
+		}
+		asset, assetErr := pickReleaseAsset(rel.Assets, opts.GOOS, opts.GOARCH)
+		if assetErr != nil {
+			return nil, fmt.Errorf("release %s: %w", rel.TagName, assetErr)
+		}
+		sha, shaErr := resolveAssetSHA256(opts, rel.Assets, asset)
+		if shaErr != nil {
+			return nil, fmt.Errorf("refusing unverified update %s (%s): %w", rel.TagName, asset.Name, shaErr)
+		}
+		plan.Action = ActionDownloadGitHub
+		plan.TargetVersion = latestVer.Raw
+		plan.AssetName = asset.Name
+		plan.DownloadURL = asset.BrowserDownloadURL
+		plan.ExpectedSHA256 = sha
+		plan.Reason = fmt.Sprintf("GitHub release %s is newer than running %s", latestVer.Raw, curVer.Raw)
+		return plan, nil
+	}
 
 	installedRaw := strings.TrimSpace(opts.InstalledVersion)
 	if installedRaw == "" {
@@ -160,16 +205,6 @@ func ResolvePlan(opts Options) (*Plan, error) {
 			return nil, fmt.Errorf("invalid installed version %q: %w", installedRaw, parseErr)
 		}
 		installedVer = &parsed
-	}
-
-	apiURL := fmt.Sprintf("%s/repos/%s/releases/latest", strings.TrimRight(opts.APIBase, "/"), opts.Repo)
-	rel, err := fetchRelease(opts, apiURL)
-	if err != nil {
-		return nil, err
-	}
-	latestVer, err := ParseSemVer(rel.TagName)
-	if err != nil {
-		return nil, fmt.Errorf("invalid latest GitHub release tag %q: %w", rel.TagName, err)
 	}
 
 	plan := &Plan{

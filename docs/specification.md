@@ -76,10 +76,10 @@ COMMANDS:
   logs <name> [--serial] View per-profile hypervisor log (qemu.log) or serial console (serial0.log)
   list                   List all registered machines (vm.yaml / vm.yml) in standard store
   doctor                 Verify host hypervisor capabilities and isolated runtime store
-  setup                  Install UVM binary to per-user executable folder
-  update                 Refresh runtime catalog and check for UVM updates (no changes)
-  upgrade [self]         Install/upgrade UVM using running, installed, and GitHub latest versions
-  runtime <update|list>  Refresh or display cached runtime-catalog.json (7-day staleness)
+  setup [--force]        Install/upgrade running binary into standard user install dir and PATH
+  update                 Refresh catalog.json and check for UVM updates (no changes)
+  upgrade [self]         Upgrade the currently running copy in place (portable or installed)
+  runtime <update|list>  Refresh or display cached catalog.json (7-day staleness)
   schema                 Print the embedded JSON Schema for vm.yaml (schema v3)
   version                Show UVM version information
 

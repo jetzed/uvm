@@ -10,7 +10,10 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 ## [0.11.0] - 2026-12-27
 
 - **Added:**
-  - `uvm update` (apt-style check/refresh: checks UVM three-way release status and refreshes `runtime-catalog.json` without changing binaries) and `uvm upgrade [self] [--check | --dry-run]` (`pkg/updater/`): compares running, installed, and latest GitHub Release SemVer versions, copies the running binary locally without downloading when it already matches/exceeds GitHub, or downloads into an auto-cleaned temp directory with HTTPS-only redirects, fail-closed SHA-256 verification (`digest` / `SHA256SUMS`), traversal/link guards, and atomic swap (including Windows in-place `.old` rename). See [ADR-0015](docs/adr/0015-self-update-command.md).
+  - Portable-by-default execution mode ([ADR-0016](docs/adr/0016-portable-default-and-unified-catalog.md)): running outside the standard install directory automatically stores `machines/`, `runtimes/`, `cache/catalog.json`, and optional `config.yaml` beside the executable (zero marker files or env vars).
+  - Strict in-place `uvm upgrade [self] [--check | --dry-run]` (portable upgrades itself; installed upgrades itself) and offline-safe `uvm setup [--force]` (installs/upgrades the standard user install copy without accidental downgrades).
+  - `uvm update` (apt-style read-only refresh/check: displays mode, checks UVM release status, and refreshes `catalog.json` without changing binaries) backed by `pkg/updater/` with HTTPS-only redirects, fail-closed SHA-256 verification (`digest` / `SHA256SUMS`), traversal/link guards, auto-cleaned temp dir, and atomic swap (including Windows in-place `.old` rename). See [ADR-0015](docs/adr/0015-self-update-command.md).
+  - Renamed curated and cached catalog files to `catalog/catalog.json` and `catalog.json`.
 - **Removed:**
   - Dead GPU selection helpers (`pkg/supervisor/gpu.go`, `gpu_windows.go`, `gpu_other.go`, `gpu_test.go`) left unused after schema v3 removed `graphics.gpu_preference`; retained `mergeEnv` in `launcher.go` and its test in `launcher_test.go`.
 - **Changed (Breaking):**

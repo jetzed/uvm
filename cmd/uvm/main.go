@@ -58,7 +58,7 @@ func main() {
 		handleDoctor()
 
 	case "setup":
-		handleSetup()
+		handleSetup(os.Args[2:])
 
 	case "update":
 		handleUpdate()
@@ -92,10 +92,10 @@ COMMANDS:
   create <name>        Create a new VM from the minimal embedded template
   list                 List registered machines in standard storage
   doctor               Validate host hypervisor and isolated runtime store
-  setup                Self-install UVM binary to user bin and register PATH
-  update               Refresh runtime catalog and check for UVM updates (no changes)
-  upgrade [self]       Install/upgrade UVM using running, installed, and GitHub latest versions
-  runtime <cmd>        Manage cached runtime catalog ('update', 'list')
+  setup [--force]      Install/upgrade running binary into standard user install dir and PATH
+  update               Refresh catalog.json and check for UVM updates (no changes)
+  upgrade [self]       Upgrade the currently running copy in place (portable or installed)
+  runtime <cmd>        Manage cached catalog ('update', 'list')
   schema               Print the embedded JSON Schema for vm.yaml (schema v3)
   version              Print version information
 
@@ -636,22 +636,6 @@ func handleDoctor() {
 	fmt.Println("------------------------------------------------------------------------------")
 }
 
-func resolveBinInstallDir(goos string) string {
-	home, _ := os.UserHomeDir()
-	if goos == "windows" {
-		localAppData := os.Getenv("LOCALAPPDATA")
-		if localAppData == "" {
-			localAppData = filepath.Join(home, "AppData", "Local")
-		}
-		// Microsoft FOLDERID_UserProgramFiles convention separates executables from data.
-		return filepath.Join(localAppData, "Programs", "uvm")
-	}
-	if xdgBin := os.Getenv("XDG_BIN_HOME"); xdgBin != "" {
-		return xdgBin
-	}
-	return filepath.Join(home, ".local", "bin")
-}
-
 func sameFilePath(a, b, goos string) bool {
 	ca, cb := filepath.Clean(a), filepath.Clean(b)
 	if goos == "windows" {
@@ -660,7 +644,12 @@ func sameFilePath(a, b, goos string) bool {
 	return ca == cb
 }
 
-func handleSetup() {
+func handleSetup(args []string) {
+	fs := flag.NewFlagSet("setup", flag.ExitOnError)
+	force := fs.Bool("force", false, "Overwrite installed binary even if it is the same or newer version")
+	fs.BoolVar(force, "f", false, "Alias for --force")
+	_ = fs.Parse(args)
+
 	exePath, err := os.Executable()
 	if err != nil {
 		fmt.Printf("[ERROR] %v\n", err)
@@ -673,7 +662,7 @@ func handleSetup() {
 		os.Exit(1)
 	}
 
-	binDir := resolveBinInstallDir(goruntime.GOOS)
+	binDir := config.ResolveBinInstallDir(goruntime.GOOS)
 	if err := os.MkdirAll(binDir, 0750); err != nil {
 		fmt.Printf("[ERROR] Failed to create install directory %s: %v\n", binDir, err)
 		os.Exit(1)
@@ -685,37 +674,30 @@ func handleSetup() {
 		return
 	}
 
-	data, err := os.ReadFile(absSrc)
-	if err != nil {
-		fmt.Printf("[ERROR] Failed to read current executable: %v\n", err)
-		os.Exit(1)
+	if !*force {
+		if existingVer, ok := probeBinaryVersion(dest); ok {
+			curSV, curErr := updater.ParseSemVer(version.Version)
+			extSV, extErr := updater.ParseSemVer(existingVer)
+			if curErr == nil && extErr == nil && extSV.Compare(curSV) > 0 {
+				fmt.Printf("[INFO] Installed version (%s) is newer than running (%s); keeping installed copy. Use 'uvm setup --force' to overwrite.\n", existingVer, version.Version)
+				return
+			}
+			if curErr == nil && extErr == nil && extSV.Compare(curSV) == 0 {
+				fmt.Printf("UVM %s is already installed at: %s (use --force to overwrite).\n", existingVer, dest)
+				return
+			}
+		}
 	}
 
-	tmpFile, err := os.CreateTemp(binDir, ".uvm-install-*")
-	if err != nil {
-		fmt.Printf("[ERROR] Failed to create temporary file in %s: %v\n", binDir, err)
-		os.Exit(1)
-	}
-	tmpPath := tmpFile.Name()
-	if _, err := tmpFile.Write(data); err != nil {
-		_ = tmpFile.Close()
-		_ = os.Remove(tmpPath)
-		fmt.Printf("[ERROR] Failed to write temporary binary: %v\n", err)
-		os.Exit(1)
-	}
-	if err := tmpFile.Chmod(0755); err != nil {
-		_ = tmpFile.Close()
-		_ = os.Remove(tmpPath)
-		fmt.Printf("[ERROR] Failed to set executable permissions: %v\n", err)
-		os.Exit(1)
-	}
-	if err := tmpFile.Close(); err != nil {
-		_ = os.Remove(tmpPath)
-		fmt.Printf("[ERROR] Failed to finalize temporary binary: %v\n", err)
-		os.Exit(1)
-	}
-	if err := os.Rename(tmpPath, dest); err != nil {
-		_ = os.Remove(tmpPath)
+	if err := updater.Apply(updater.Options{
+		GOOS:       goruntime.GOOS,
+		GOARCH:     goruntime.GOARCH,
+		CurrentExe: absSrc,
+		InstallDir: binDir,
+	}, &updater.Plan{
+		Action:      updater.ActionCopyLocal,
+		InstallPath: dest,
+	}); err != nil {
 		fmt.Printf("[ERROR] Failed to install binary to %s: %v\n", dest, err)
 		os.Exit(1)
 	}
@@ -733,6 +715,23 @@ func handleSetup() {
 	}
 }
 
+func probeBinaryVersion(binPath string) (string, bool) {
+	if _, err := os.Stat(binPath); err != nil {
+		return "", false
+	}
+	out, err := exec.Command(binPath, "version").Output() //nolint:gosec // G204: probes user's own installed uvm binary
+	if err != nil {
+		return "", false
+	}
+	fields := strings.Fields(string(out))
+	for i := 0; i+1 < len(fields); i++ {
+		if fields[i] == "version" {
+			return fields[i+1], true
+		}
+	}
+	return "", false
+}
+
 func resolveSelfUpdatePlan() (string, string, updater.Options, *updater.Plan, error) {
 	exePath, err := os.Executable()
 	if err != nil {
@@ -743,30 +742,26 @@ func resolveSelfUpdatePlan() (string, string, updater.Options, *updater.Plan, er
 		return "", "", updater.Options{}, nil, fmt.Errorf("failed to resolve executable path: %w", err)
 	}
 
-	installDir := resolveBinInstallDir(goruntime.GOOS)
 	opts := updater.Options{
 		Repo:           updater.DefaultRepo,
 		GOOS:           goruntime.GOOS,
 		GOARCH:         goruntime.GOARCH,
 		CurrentExe:     absExe,
 		CurrentVersion: version.Version,
-		InstallDir:     installDir,
+		TargetExe:      absExe, // Portable upgrades itself; installed upgrades itself.
+		InstallDir:     filepath.Dir(absExe),
 		RequireHTTPS:   true,
 	}
 	plan, err := updater.ResolvePlan(opts)
 	if err != nil {
-		return absExe, installDir, opts, nil, err
+		return absExe, filepath.Dir(absExe), opts, nil, err
 	}
-	return absExe, installDir, opts, plan, nil
+	return absExe, filepath.Dir(absExe), opts, plan, nil
 }
 
 func printUpdatePlan(absExe string, plan *updater.Plan) {
-	installedLabel := plan.InstalledVersion
-	if installedLabel == "" {
-		installedLabel = "not installed"
-	}
+	fmt.Printf("Mode      : %s\n", config.ExecutionMode())
 	fmt.Printf("Running   : %s (%s)\n", plan.CurrentVersion, absExe)
-	fmt.Printf("Installed : %s (%s)\n", installedLabel, plan.InstallPath)
 	fmt.Printf("GitHub    : %s (%s)\n", plan.LatestVersion, updater.DefaultRepo)
 	fmt.Printf("Action    : %s — %s\n", plan.Action, plan.Reason)
 }
@@ -779,7 +774,7 @@ func handleUpdate() {
 	} else {
 		printUpdatePlan(absExe, plan)
 		if plan.Action != updater.ActionNoop {
-			fmt.Println("Run 'uvm upgrade' to apply the CLI update.")
+			fmt.Println("Run 'uvm upgrade' to upgrade this copy in place.")
 		}
 	}
 
@@ -801,7 +796,7 @@ func handleUpgrade(args []string) {
 		}
 	}
 
-	absExe, installDir, opts, plan, err := resolveSelfUpdatePlan()
+	absExe, _, opts, plan, err := resolveSelfUpdatePlan()
 	if err != nil {
 		fmt.Printf("[ERROR] %v\n", err)
 		os.Exit(1)
@@ -812,23 +807,12 @@ func handleUpgrade(args []string) {
 		return
 	}
 
-	if plan.Action == updater.ActionDownloadGitHub {
-		fmt.Printf("Downloading and verifying %s (SHA-256)...\n", plan.AssetName)
-	} else {
-		fmt.Printf("Installing running binary to %s...\n", plan.InstallPath)
-	}
-
+	fmt.Printf("Downloading and verifying %s (SHA-256)...\n", plan.AssetName)
 	if err := updater.Apply(opts, plan); err != nil {
 		fmt.Printf("[ERROR] Upgrade failed: %v\n", err)
 		os.Exit(1)
 	}
-
-	if goruntime.GOOS == "windows" {
-		if err := ensureWindowsUserPath(installDir); err != nil {
-			fmt.Printf("[WARN] Could not update user PATH automatically: %v\n", err)
-		}
-	}
-	fmt.Printf("Upgraded UVM at %s to %s.\n", plan.InstallPath, plan.TargetVersion)
+	fmt.Printf("Upgraded UVM (%s mode) at %s to %s.\n", config.ExecutionMode(), plan.InstallPath, plan.TargetVersion)
 }
 
 func ensureWindowsUserPath(dir string) error {

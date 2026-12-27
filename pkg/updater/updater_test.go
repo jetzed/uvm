@@ -310,3 +310,71 @@ func TestExtractRejectsTraversalAndSymlink(t *testing.T) {
 		t.Errorf("expected tar symlink rejection, got %v", err)
 	}
 }
+
+func TestResolveAndApplyInPlaceTargetExe(t *testing.T) {
+	goos := goruntime.GOOS
+	goarch := goruntime.GOARCH
+	binName := BinaryName(goos)
+
+	var assetName string
+	var archive []byte
+	if goos == "windows" {
+		assetName = fmt.Sprintf("uvm-v0.12.0-%s-%s.zip", goos, goarch)
+		archive = buildZip(t, fmt.Sprintf("uvm-v0.12.0-%s-%s/%s", goos, goarch, binName), "upgraded-inplace", 0755)
+	} else {
+		assetName = fmt.Sprintf("uvm-v0.12.0-%s-%s.tar.gz", goos, goarch)
+		archive = buildTarGz(t, fmt.Sprintf("uvm-v0.12.0-%s-%s/%s", goos, goarch, binName), "upgraded-inplace", tar.TypeReg)
+	}
+
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if r.URL.Path == "/repos/jetzed/uvm/releases/latest" {
+			_ = json.NewEncoder(w).Encode(ghRelease{
+				TagName: "v0.12.0",
+				Assets: []ghAsset{{
+					Name:               assetName,
+					BrowserDownloadURL: "http://" + r.Host + "/dl/" + assetName,
+					Digest:             "sha256:" + shaHex(archive),
+				}},
+			})
+			return
+		}
+		_, _ = w.Write(archive)
+	}))
+	defer srv.Close()
+
+	portableDir := t.TempDir()
+	otherInstallDir := t.TempDir()
+	targetExe := filepath.Join(portableDir, binName)
+	if err := os.WriteFile(targetExe, []byte("portable-old"), 0600); err != nil {
+		t.Fatal(err)
+	}
+
+	opts := Options{
+		APIBase:        srv.URL,
+		GOOS:           goos,
+		GOARCH:         goarch,
+		CurrentExe:     targetExe,
+		CurrentVersion: "0.11.0",
+		TargetExe:      targetExe,
+		InstallDir:     otherInstallDir,
+		Client:         srv.Client(),
+		RequireHTTPS:   false,
+	}
+	plan, err := ResolvePlan(opts)
+	if err != nil {
+		t.Fatalf("ResolvePlan failed: %v", err)
+	}
+	if plan.Action != ActionDownloadGitHub || plan.InstallPath != targetExe {
+		t.Fatalf("unexpected plan for TargetExe: %+v", plan)
+	}
+	if err := Apply(opts, plan); err != nil {
+		t.Fatalf("Apply failed: %v", err)
+	}
+	got, err := os.ReadFile(targetExe)
+	if err != nil || string(got) != "upgraded-inplace" {
+		t.Errorf("expected TargetExe updated in place, got %q (%v)", string(got), err)
+	}
+	if entries, _ := os.ReadDir(otherInstallDir); len(entries) != 0 {
+		t.Errorf("in-place portable upgrade must not touch otherInstallDir, found %d files", len(entries))
+	}
+}

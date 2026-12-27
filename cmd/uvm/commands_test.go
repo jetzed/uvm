@@ -109,13 +109,13 @@ func TestListRegisteredMachinesSkipsNonBundles(t *testing.T) {
 func TestResolveBinInstallDirEnvOverrides(t *testing.T) {
 	customWin := filepath.Join(t.TempDir(), "LocalAppData")
 	t.Setenv("LOCALAPPDATA", customWin)
-	if got := resolveBinInstallDir("windows"); got != filepath.Join(customWin, "Programs", "uvm") {
+	if got := config.ResolveBinInstallDir("windows"); got != filepath.Join(customWin, "Programs", "uvm") {
 		t.Errorf("windows install dir = %q, want %q", got, filepath.Join(customWin, "Programs", "uvm"))
 	}
 
 	customBin := filepath.Join(t.TempDir(), "xdgbin")
 	t.Setenv("XDG_BIN_HOME", customBin)
-	if got := resolveBinInstallDir("linux"); got != customBin {
+	if got := config.ResolveBinInstallDir("linux"); got != customBin {
 		t.Errorf("linux install dir = %q, want %q", got, customBin)
 	}
 }
