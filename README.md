@@ -36,6 +36,10 @@
 # Install CLI binary to per-user executable folder
 uvm setup
 
+# Check/update installed CLI by comparing running, installed, and latest GitHub release
+uvm update --check
+uvm update
+
 # Verify host hypervisor (WHPX / KVM / HVF) and isolated runtime store
 uvm doctor
 

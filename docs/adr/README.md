@@ -22,3 +22,4 @@ We follow the [MADR (Markdown Architecture Decision Records)](https://adr.github
 | [ADR-0012](0012-vm-local-runtimes-and-cached-catalog.md) | VM-Local Runtimes, Per-Package Metadata, and Cached Runtime Catalog | 2026-12-21 | Accepted |
 | [ADR-0013](0013-module-identity-and-default-catalog.md) | Canonical Module Identity, Curated Catalog URL, and Pinned Supply Chain | 2026-12-22 | Accepted |
 | [ADR-0014](0014-vm-yaml-schema-v3-profiles.md) | `vm.yaml` Schema v3 with Inheritable Profiles and Raw QEMU Args | 2026-12-27 | Accepted |
+| [ADR-0015](0015-self-update-command.md) | Verified Three-Way Self-Update Command (`uvm update`) | 2026-12-27 | Accepted |

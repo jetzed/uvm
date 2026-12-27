@@ -30,6 +30,7 @@ Review interval: 1 month
 - `pkg/supervisor/` — process launcher, lazy disk/NVRAM provisioning, ISO validation, QMP client (TCP/Unix, deadlines, async event skipping).
 - `pkg/doctor/` — host hypervisor probes (WHPX/KVM/HVF) and 4-level isolated runtime checks.
 - `pkg/template/` — single embedded minimal OS-agnostic fallback template (`sample-minimal.yaml`) and JSON Schema (`vm.schema.json`).
+- `pkg/updater/` — SemVer 2.0.0 comparator and three-way verified self-updater (`uvm update`, ADR-0015).
 - `pkg/version/` — SemVer constant matching git tags and `CHANGELOG.md`.
 - `docs/adr/` — immutable Architecture Decision Records (MADR format); supersede accepted records with a new ADR rather than editing them.
 - `docs/examples/` — external non-embedded example configs validated by tests.
@@ -37,7 +38,7 @@ Review interval: 1 month
 ## 3. Invariants (Never Violate)
 
 - **Never** commit secrets, keys, state files, VM images, logs, `.pid`, or `.lock` files.
-- **Never** edit accepted ADRs (`0001`–`0014`); supersede with a new numbered ADR.
+- **Never** edit accepted ADRs (`0001`–`0015`); supersede with a new numbered ADR.
 - **Never** introduce OS-specific presets or hardcoded guest service ports into Go code or `pkg/template/sample-minimal.yaml` (ADR-0001, ADR-0005, ADR-0007).
 - **Never** fall back to flat `<flavor>-<version>` folders or system `PATH` when locating QEMU or `qemu-img` (ADR-0006).
 - **Never** extract downloaded runtime archives without verified SHA-256 checksums, HTTPS-only redirects, zip-slip/symlink/size guards, and atomic directory swap (ADR-0006).

@@ -9,6 +9,7 @@ import (
 	"github.com/jetzed/uvm/pkg/runtime"
 	"github.com/jetzed/uvm/pkg/supervisor"
 	"github.com/jetzed/uvm/pkg/template"
+	"github.com/jetzed/uvm/pkg/updater"
 	"github.com/jetzed/uvm/pkg/version"
 	"io"
 	"os"
@@ -59,6 +60,9 @@ func main() {
 	case "setup":
 		handleSetup()
 
+	case "update":
+		handleUpdate(os.Args[2:])
+
 	case "runtime":
 		handleRuntime(os.Args[2:])
 
@@ -86,6 +90,7 @@ COMMANDS:
   list                 List registered machines in standard storage
   doctor               Validate host hypervisor and isolated runtime store
   setup                Self-install UVM binary to user bin and register PATH
+  update [--check]     Compare running, installed, and GitHub latest versions; update safely
   runtime <cmd>        Manage cached runtime catalog ('update', 'list')
   schema               Print the embedded JSON Schema for vm.yaml (schema v3)
   version              Print version information
@@ -722,6 +727,72 @@ func handleSetup() {
 	} else {
 		fmt.Println("Ensure this directory is added to your PATH environment variable.")
 	}
+}
+
+func handleUpdate(args []string) {
+	fs := flag.NewFlagSet("update", flag.ExitOnError)
+	checkOnly := fs.Bool("check", false, "Check versions and print planned action without modifying files")
+	fs.BoolVar(checkOnly, "dry-run", false, "Alias for --check")
+	_ = fs.Parse(args)
+
+	exePath, err := os.Executable()
+	if err != nil {
+		fmt.Printf("[ERROR] %v\n", err)
+		os.Exit(1)
+	}
+	absExe, err := filepath.Abs(exePath)
+	if err != nil {
+		fmt.Printf("[ERROR] Failed to resolve executable path: %v\n", err)
+		os.Exit(1)
+	}
+
+	installDir := resolveBinInstallDir(goruntime.GOOS)
+	opts := updater.Options{
+		Repo:           updater.DefaultRepo,
+		GOOS:           goruntime.GOOS,
+		GOARCH:         goruntime.GOARCH,
+		CurrentExe:     absExe,
+		CurrentVersion: version.Version,
+		InstallDir:     installDir,
+		RequireHTTPS:   true,
+	}
+
+	plan, err := updater.ResolvePlan(opts)
+	if err != nil {
+		fmt.Printf("[ERROR] %v\n", err)
+		os.Exit(1)
+	}
+
+	installedLabel := plan.InstalledVersion
+	if installedLabel == "" {
+		installedLabel = "not installed"
+	}
+	fmt.Printf("Running   : %s (%s)\n", plan.CurrentVersion, absExe)
+	fmt.Printf("Installed : %s (%s)\n", installedLabel, plan.InstallPath)
+	fmt.Printf("GitHub    : %s (%s)\n", plan.LatestVersion, updater.DefaultRepo)
+	fmt.Printf("Action    : %s — %s\n", plan.Action, plan.Reason)
+
+	if *checkOnly || plan.Action == updater.ActionNoop {
+		return
+	}
+
+	if plan.Action == updater.ActionDownloadGitHub {
+		fmt.Printf("Downloading and verifying %s (SHA-256)...\n", plan.AssetName)
+	} else {
+		fmt.Printf("Installing running binary to %s...\n", plan.InstallPath)
+	}
+
+	if err := updater.Apply(opts, plan); err != nil {
+		fmt.Printf("[ERROR] Update failed: %v\n", err)
+		os.Exit(1)
+	}
+
+	if goruntime.GOOS == "windows" {
+		if err := ensureWindowsUserPath(installDir); err != nil {
+			fmt.Printf("[WARN] Could not update user PATH automatically: %v\n", err)
+		}
+	}
+	fmt.Printf("Updated UVM at %s to %s.\n", plan.InstallPath, plan.TargetVersion)
 }
 
 func ensureWindowsUserPath(dir string) error {
