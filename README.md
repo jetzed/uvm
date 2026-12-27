@@ -36,9 +36,12 @@
 # Install CLI binary to per-user executable folder
 uvm setup
 
-# Check/update installed CLI by comparing running, installed, and latest GitHub release
-uvm update --check
+# Refresh catalog and check for UVM CLI updates (no binary changes, apt-style)
 uvm update
+
+# Install/upgrade UVM CLI safely (compares running, installed, and GitHub latest)
+uvm upgrade --check
+uvm upgrade
 
 # Verify host hypervisor (WHPX / KVM / HVF) and isolated runtime store
 uvm doctor

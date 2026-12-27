@@ -1,4 +1,4 @@
-# ADR-0015: Verified Three-Way Self-Update Command (`uvm update`)
+# ADR-0015: Verified Three-Way Self-Upgrade (`uvm update` & `uvm upgrade`)
 
 - **Status:** Accepted
 - **Date:** 2026-12-27
@@ -9,7 +9,9 @@ Users may invoke `uvm` either from a downloaded binary (e.g. `Downloads`) or fro
 
 ## Decision
 
-1. Add `uvm update [--check | --dry-run]` backed by `pkg/updater/`.
+1. Follow `apt`-style separation of concerns backed by `pkg/updater/`:
+   - `uvm update` — read-only refresh/check: checks UVM's three-way release status and refreshes `runtime-catalog.json` without modifying any binary.
+   - `uvm upgrade [self] [--check | --dry-run]` — applies the verified three-way upgrade to the installed UVM binary. (Selective runtime upgrades are deferred to a future milestone.)
 2. Compare three SemVer 2.0.0 values before acting:
    - **Running** executable (`version.Version`).
    - **Installed** executable in the standard install directory (probed via `<installed> version`).

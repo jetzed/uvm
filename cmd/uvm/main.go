@@ -61,7 +61,10 @@ func main() {
 		handleSetup()
 
 	case "update":
-		handleUpdate(os.Args[2:])
+		handleUpdate()
+
+	case "upgrade":
+		handleUpgrade(os.Args[2:])
 
 	case "runtime":
 		handleRuntime(os.Args[2:])
@@ -90,7 +93,8 @@ COMMANDS:
   list                 List registered machines in standard storage
   doctor               Validate host hypervisor and isolated runtime store
   setup                Self-install UVM binary to user bin and register PATH
-  update [--check]     Compare running, installed, and GitHub latest versions; update safely
+  update               Refresh runtime catalog and check for UVM updates (no changes)
+  upgrade [self]       Install/upgrade UVM using running, installed, and GitHub latest versions
   runtime <cmd>        Manage cached runtime catalog ('update', 'list')
   schema               Print the embedded JSON Schema for vm.yaml (schema v3)
   version              Print version information
@@ -729,21 +733,14 @@ func handleSetup() {
 	}
 }
 
-func handleUpdate(args []string) {
-	fs := flag.NewFlagSet("update", flag.ExitOnError)
-	checkOnly := fs.Bool("check", false, "Check versions and print planned action without modifying files")
-	fs.BoolVar(checkOnly, "dry-run", false, "Alias for --check")
-	_ = fs.Parse(args)
-
+func resolveSelfUpdatePlan() (string, string, updater.Options, *updater.Plan, error) {
 	exePath, err := os.Executable()
 	if err != nil {
-		fmt.Printf("[ERROR] %v\n", err)
-		os.Exit(1)
+		return "", "", updater.Options{}, nil, err
 	}
 	absExe, err := filepath.Abs(exePath)
 	if err != nil {
-		fmt.Printf("[ERROR] Failed to resolve executable path: %v\n", err)
-		os.Exit(1)
+		return "", "", updater.Options{}, nil, fmt.Errorf("failed to resolve executable path: %w", err)
 	}
 
 	installDir := resolveBinInstallDir(goruntime.GOOS)
@@ -756,13 +753,14 @@ func handleUpdate(args []string) {
 		InstallDir:     installDir,
 		RequireHTTPS:   true,
 	}
-
 	plan, err := updater.ResolvePlan(opts)
 	if err != nil {
-		fmt.Printf("[ERROR] %v\n", err)
-		os.Exit(1)
+		return absExe, installDir, opts, nil, err
 	}
+	return absExe, installDir, opts, plan, nil
+}
 
+func printUpdatePlan(absExe string, plan *updater.Plan) {
 	installedLabel := plan.InstalledVersion
 	if installedLabel == "" {
 		installedLabel = "not installed"
@@ -771,7 +769,45 @@ func handleUpdate(args []string) {
 	fmt.Printf("Installed : %s (%s)\n", installedLabel, plan.InstallPath)
 	fmt.Printf("GitHub    : %s (%s)\n", plan.LatestVersion, updater.DefaultRepo)
 	fmt.Printf("Action    : %s — %s\n", plan.Action, plan.Reason)
+}
 
+func handleUpdate() {
+	fmt.Println("Checking UVM CLI version...")
+	absExe, _, _, plan, err := resolveSelfUpdatePlan()
+	if err != nil {
+		fmt.Printf("[WARN] Could not check UVM release version: %v\n", err)
+	} else {
+		printUpdatePlan(absExe, plan)
+		if plan.Action != updater.ActionNoop {
+			fmt.Println("Run 'uvm upgrade' to apply the CLI update.")
+		}
+	}
+
+	fmt.Println()
+	handleRuntimeUpdate()
+}
+
+func handleUpgrade(args []string) {
+	fs := flag.NewFlagSet("upgrade", flag.ExitOnError)
+	checkOnly := fs.Bool("check", false, "Print planned action without modifying files")
+	fs.BoolVar(checkOnly, "dry-run", false, "Alias for --check")
+	_ = fs.Parse(args)
+
+	if fs.NArg() > 0 {
+		target := strings.ToLower(strings.TrimSpace(fs.Arg(0)))
+		if target != "self" && target != "uvm" {
+			fmt.Printf("[ERROR] Selective runtime upgrade (%q) is not yet supported; use 'uvm upgrade' or 'uvm upgrade self'.\n", fs.Arg(0))
+			os.Exit(1)
+		}
+	}
+
+	absExe, installDir, opts, plan, err := resolveSelfUpdatePlan()
+	if err != nil {
+		fmt.Printf("[ERROR] %v\n", err)
+		os.Exit(1)
+	}
+
+	printUpdatePlan(absExe, plan)
 	if *checkOnly || plan.Action == updater.ActionNoop {
 		return
 	}
@@ -783,7 +819,7 @@ func handleUpdate(args []string) {
 	}
 
 	if err := updater.Apply(opts, plan); err != nil {
-		fmt.Printf("[ERROR] Update failed: %v\n", err)
+		fmt.Printf("[ERROR] Upgrade failed: %v\n", err)
 		os.Exit(1)
 	}
 
@@ -792,7 +828,7 @@ func handleUpdate(args []string) {
 			fmt.Printf("[WARN] Could not update user PATH automatically: %v\n", err)
 		}
 	}
-	fmt.Printf("Updated UVM at %s to %s.\n", plan.InstallPath, plan.TargetVersion)
+	fmt.Printf("Upgraded UVM at %s to %s.\n", plan.InstallPath, plan.TargetVersion)
 }
 
 func ensureWindowsUserPath(dir string) error {

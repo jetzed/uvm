@@ -77,7 +77,8 @@ COMMANDS:
   list                   List all registered machines (vm.yaml / vm.yml) in standard store
   doctor                 Verify host hypervisor capabilities and isolated runtime store
   setup                  Install UVM binary to per-user executable folder
-  update [--check]       Compare running, installed, and GitHub latest versions; update safely
+  update                 Refresh runtime catalog and check for UVM updates (no changes)
+  upgrade [self]         Install/upgrade UVM using running, installed, and GitHub latest versions
   runtime <update|list>  Refresh or display cached runtime-catalog.json (7-day staleness)
   schema                 Print the embedded JSON Schema for vm.yaml (schema v3)
   version                Show UVM version information

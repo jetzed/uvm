@@ -7,8 +7,12 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.11.0] - 2026-12-27
+
 - **Added:**
-  - `uvm update [--check | --dry-run]` command (`pkg/updater/`) comparing running, installed, and latest GitHub Release SemVer versions: copies the running binary locally without downloading when it already matches/exceeds GitHub, or downloads into an auto-cleaned temp directory with HTTPS-only redirects, fail-closed SHA-256 verification (`digest` / `SHA256SUMS`), traversal/link guards, and atomic swap (including Windows in-place `.old` rename). See [ADR-0015](docs/adr/0015-self-update-command.md).
+  - `uvm update` (apt-style check/refresh: checks UVM three-way release status and refreshes `runtime-catalog.json` without changing binaries) and `uvm upgrade [self] [--check | --dry-run]` (`pkg/updater/`): compares running, installed, and latest GitHub Release SemVer versions, copies the running binary locally without downloading when it already matches/exceeds GitHub, or downloads into an auto-cleaned temp directory with HTTPS-only redirects, fail-closed SHA-256 verification (`digest` / `SHA256SUMS`), traversal/link guards, and atomic swap (including Windows in-place `.old` rename). See [ADR-0015](docs/adr/0015-self-update-command.md).
+- **Removed:**
+  - Dead GPU selection helpers (`pkg/supervisor/gpu.go`, `gpu_windows.go`, `gpu_other.go`, `gpu_test.go`) left unused after schema v3 removed `graphics.gpu_preference`; retained `mergeEnv` in `launcher.go` and its test in `launcher_test.go`.
 - **Changed (Breaking):**
   - Migrated `vm.yaml` contract from schema v2 to schema v3 (`profiles[]` with CSS-style `extends` inheritance, `default: true`, `arch`, `runtime`, `disks`, `firmware`, `env`, and raw QEMU `args[]`) per [ADR-0014](docs/adr/0014-vm-yaml-schema-v3-profiles.md).
   - Simplified `pkg/compiler` to expand raw `profile.Args` directly, removing typed subsystem compiler modules (`accel.go`, `audio.go`, `display.go`, `network.go`, `peripherals.go`, `storage.go`).

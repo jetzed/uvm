@@ -30,7 +30,7 @@ Review interval: 1 month
 - `pkg/supervisor/` — process launcher, lazy disk/NVRAM provisioning, ISO validation, QMP client (TCP/Unix, deadlines, async event skipping).
 - `pkg/doctor/` — host hypervisor probes (WHPX/KVM/HVF) and 4-level isolated runtime checks.
 - `pkg/template/` — single embedded minimal OS-agnostic fallback template (`sample-minimal.yaml`) and JSON Schema (`vm.schema.json`).
-- `pkg/updater/` — SemVer 2.0.0 comparator and three-way verified self-updater (`uvm update`, ADR-0015).
+- `pkg/updater/` — SemVer 2.0.0 comparator and three-way verified self-upgrader (`uvm update` / `uvm upgrade`, ADR-0015).
 - `pkg/version/` — SemVer constant matching git tags and `CHANGELOG.md`.
 - `docs/adr/` — immutable Architecture Decision Records (MADR format); supersede accepted records with a new ADR rather than editing them.
 - `docs/examples/` — external non-embedded example configs validated by tests.
