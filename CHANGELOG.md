@@ -7,6 +7,11 @@ and this project adheres to [Semantic Versioning](https://semver.org/spec/v2.0.0
 
 ## [Unreleased]
 
+## [0.12.0] - 2026-12-27
+
+- **Changed (Breaking):**
+  - Standardized `catalog.json` (local cache and `catalog/catalog.json`) to `schema: 2` with a single unified `packages[]` array using explicit `kind` (`"cli"` | `"runtime"`) and `install_mode` (`"replace"` | `"side_by_side"`), removing the separate `uvm` / `repos` fields.
+
 ## [0.11.0] - 2026-12-27
 
 - **Added:**

@@ -1,9 +1,18 @@
 {
-  "schema": 1,
-  "updated_at": "2026-12-22",
-  "runtimes": [
+  "schema": 2,
+  "updated_at": "2026-12-27",
+  "packages": [
+    {
+      "repo": "jetzed/uvm",
+      "kind": "cli",
+      "install_mode": "replace",
+      "title": "UVM CLI",
+      "notes": "Unified Virtual Machine Manager command-line interface."
+    },
     {
       "repo": "omacom/try-omarchy-windows",
+      "kind": "runtime",
+      "install_mode": "side_by_side",
       "title": "WINQ-EMU (Try Omarchy build)",
       "os": ["windows"],
       "arch": ["x86_64"],

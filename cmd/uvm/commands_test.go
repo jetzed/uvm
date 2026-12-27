@@ -160,26 +160,35 @@ func TestPrintCatalogSummaryStatuses(t *testing.T) {
 	}
 
 	cat := &runtime.Catalog{
-		Repos: []runtime.CatalogRepoEntry{
+		Schema: runtime.CatalogSchemaVersion,
+		Packages: []runtime.CatalogPackage{
 			{
 				Repo:              "a/installed",
+				Kind:              runtime.PackageKindRuntime,
+				InstallMode:       runtime.InstallModeSideBySide,
 				InstalledVersions: []string{"v1.0.0"},
 				LatestTag:         "v1.0.0",
 			},
 			{
 				Repo:              "b/updatable",
+				Kind:              runtime.PackageKindRuntime,
+				InstallMode:       runtime.InstallModeSideBySide,
 				InstalledVersions: []string{"v1.0.0"},
 				LatestTag:         "v1.1.0",
 				UpdateAvailable:   true,
 				Assets:            []runtime.CatalogAsset{{Name: "emu.tar.gz"}},
 			},
 			{
-				Repo:      "c/available",
-				LatestTag: "v2.0.0",
+				Repo:        "c/available",
+				Kind:        runtime.PackageKindRuntime,
+				InstallMode: runtime.InstallModeSideBySide,
+				LatestTag:   "v2.0.0",
 			},
 			{
-				Repo:  "d/failed",
-				Error: "HTTP 403",
+				Repo:        "d/failed",
+				Kind:        runtime.PackageKindRuntime,
+				InstallMode: runtime.InstallModeSideBySide,
+				Error:       "HTTP 403",
 			},
 		},
 	}

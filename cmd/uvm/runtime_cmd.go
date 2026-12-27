@@ -82,7 +82,7 @@ func handleRuntimeUpdate() {
 	}
 }
 
-func refreshAndSaveCatalog(uvmEntry *runtime.CatalogUVMEntry) *runtime.Catalog {
+func refreshAndSaveCatalog(cliPkg *runtime.CatalogPackage) *runtime.Catalog {
 	paths := config.GetStandardPaths()
 	userCfg, err := config.LoadUserConfig(config.GetUserConfigPath())
 	if err != nil {
@@ -101,13 +101,11 @@ func refreshAndSaveCatalog(uvmEntry *runtime.CatalogUVMEntry) *runtime.Catalog {
 		CatalogURLs: catalogURLs,
 		RuntimesDir: paths.Runtimes,
 		Arch:        hostQEMUArch(),
+		CLIPackage:  cliPkg,
 	})
 	if err != nil {
 		fmt.Printf("[ERROR] %v\n", err)
 		return nil
-	}
-	if uvmEntry != nil {
-		cat.UVM = uvmEntry
 	}
 
 	catPath := runtime.CatalogPath()
@@ -116,7 +114,7 @@ func refreshAndSaveCatalog(uvmEntry *runtime.CatalogUVMEntry) *runtime.Catalog {
 		return nil
 	}
 
-	fmt.Printf("Saved catalog (%d repo(s)) to: %s\n", len(cat.Repos), catPath)
+	fmt.Printf("Saved catalog (%d package(s)) to: %s\n", len(cat.Packages), catPath)
 	printCatalogSummary(cat)
 	return cat
 }
@@ -145,12 +143,13 @@ func handleRuntimeList() {
 }
 
 func printCatalogSummary(cat *runtime.Catalog) {
-	if len(cat.Repos) == 0 {
+	runtimes := cat.RuntimePackages()
+	if len(runtimes) == 0 {
 		fmt.Println("  (No runtime repositories discovered yet. Configure runtime_sources in config.yaml or create a VM.)")
 		return
 	}
 
-	for _, r := range cat.Repos {
+	for _, r := range runtimes {
 		status := "available"
 		if len(r.InstalledVersions) > 0 {
 			if r.UpdateAvailable {

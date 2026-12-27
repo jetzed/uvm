@@ -20,11 +20,13 @@ func TestCatalogSaveLoadAndStaleness(t *testing.T) {
 
 	now := time.Now().UTC().Truncate(time.Second)
 	cat := &Catalog{
-		Schema:              1,
+		Schema:              CatalogSchemaVersion,
 		LastCheckedAt:       now.Add(-8 * 24 * time.Hour).Format(time.RFC3339),
 		RefreshIntervalDays: 7,
-		Repos: []CatalogRepoEntry{{
+		Packages: []CatalogPackage{{
 			Repo:              "omacom/try-omarchy-windows",
+			Kind:              PackageKindRuntime,
+			InstallMode:       InstallModeSideBySide,
 			LatestTag:         "v1.1.0",
 			InstalledVersions: []string{"v1.0.0"},
 			UpdateAvailable:   true,
@@ -34,7 +36,7 @@ func TestCatalogSaveLoadAndStaleness(t *testing.T) {
 		t.Fatalf("SaveCatalog failed: %v", err)
 	}
 	loaded, err := LoadCatalog(catPath)
-	if err != nil || loaded == nil || !loaded.Repos[0].UpdateAvailable {
+	if err != nil || loaded == nil || !loaded.Packages[0].UpdateAvailable {
 		t.Fatalf("unexpected loaded catalog: (%+v, %v)", loaded, err)
 	}
 	if !IsCatalogStale(loaded, now, DefaultCatalogRefreshInterval) {
@@ -86,6 +88,14 @@ func TestRefreshCatalogMergesInstalledAndRemote(t *testing.T) {
 		Repos:       []string{"other/tool"},
 		RuntimesDir: runtimes,
 		Arch:        "x86_64",
+		CLIPackage: &CatalogPackage{
+			Repo:              "jetzed/uvm",
+			Kind:              PackageKindCLI,
+			InstallMode:       InstallModeReplace,
+			InstalledVersions: []string{"v0.11.0"},
+			LatestTag:         "v0.12.0",
+			UpdateAvailable:   true,
+		},
 	}, installerOptions{
 		apiBase:      srv.URL,
 		runtimesBase: runtimes,
@@ -95,20 +105,27 @@ func TestRefreshCatalogMergesInstalledAndRemote(t *testing.T) {
 	if err != nil {
 		t.Fatalf("refreshCatalogWithOptions failed: %v", err)
 	}
-	if len(cat.Repos) != 2 {
-		t.Fatalf("expected 2 repos in catalog, got %+v", cat.Repos)
+	if len(cat.Packages) != 3 {
+		t.Fatalf("expected 3 packages (1 cli + 2 runtimes), got %+v", cat.Packages)
 	}
 
-	byRepo := map[string]CatalogRepoEntry{}
-	for _, r := range cat.Repos {
-		byRepo[r.Repo] = r
+	byRepo := map[string]CatalogPackage{}
+	for _, p := range cat.Packages {
+		byRepo[p.Repo] = p
+	}
+	cli := byRepo["jetzed/uvm"]
+	if cli.Kind != PackageKindCLI || cli.InstallMode != InstallModeReplace || !cli.UpdateAvailable {
+		t.Errorf("unexpected cli package entry: %+v", cli)
 	}
 	emu := byRepo["owner/emu"]
-	if !emu.UpdateAvailable || emu.LatestTag != "v1.2.0" || len(emu.Assets) != 1 || emu.Assets[0].Name != "emu-v1.2.0-portable.zip" {
-		t.Errorf("unexpected owner/emu entry (should exclude source.zip & detect update): %+v", emu)
+	if emu.Kind != PackageKindRuntime || emu.InstallMode != InstallModeSideBySide || !emu.UpdateAvailable || emu.LatestTag != "v1.2.0" || len(emu.Assets) != 1 || emu.Assets[0].Name != "emu-v1.2.0-portable.zip" {
+		t.Errorf("unexpected owner/emu entry: %+v", emu)
 	}
 	tool := byRepo["other/tool"]
 	if tool.UpdateAvailable || len(tool.InstalledVersions) != 0 || tool.LatestTag != "v2.0.0" {
 		t.Errorf("unexpected other/tool entry: %+v", tool)
+	}
+	if len(cat.RuntimePackages()) != 2 {
+		t.Errorf("expected RuntimePackages() to filter out CLI entry, got %d", len(cat.RuntimePackages()))
 	}
 }

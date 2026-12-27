@@ -766,39 +766,44 @@ func printUpdatePlan(absExe string, plan *updater.Plan) {
 	fmt.Printf("Action    : %s — %s\n", plan.Action, plan.Reason)
 }
 
+func buildCLIPackage(currentVersion string, plan *updater.Plan, checkErr error) *runtime.CatalogPackage {
+	pkg := &runtime.CatalogPackage{
+		Repo:              updater.DefaultRepo,
+		Kind:              runtime.PackageKindCLI,
+		InstallMode:       runtime.InstallModeReplace,
+		SourceURL:         "https://github.com/" + updater.DefaultRepo + "/releases",
+		InstalledVersions: []string{"v" + strings.TrimPrefix(currentVersion, "v")},
+	}
+	if checkErr != nil {
+		pkg.Error = checkErr.Error()
+		return pkg
+	}
+	pkg.LatestTag = plan.LatestVersion
+	pkg.UpdateAvailable = plan.Action != updater.ActionNoop
+	return pkg
+}
+
 func handleUpdate() {
 	fmt.Printf("Mode: %s\n", config.ExecutionMode())
-	fmt.Println("Updating unified catalog (UVM + runtimes)...")
+	fmt.Println("Updating unified catalog...")
 
-	var uvmEntry *runtime.CatalogUVMEntry
 	absExe, _, _, plan, err := resolveSelfUpdatePlan()
 	if err != nil {
 		fmt.Printf("[WARN] Could not check UVM release version: %v\n", err)
-		uvmEntry = &runtime.CatalogUVMEntry{
-			CurrentVersion: version.Version,
-			Error:          err.Error(),
-		}
 	} else {
 		printUpdatePlan(absExe, plan)
-		uvmEntry = &runtime.CatalogUVMEntry{
-			CurrentVersion:  plan.CurrentVersion,
-			LatestTag:       plan.LatestVersion,
-			UpdateAvailable: plan.Action != updater.ActionNoop,
-		}
 	}
+	cliPkg := buildCLIPackage(version.Version, plan, err)
 
 	fmt.Println()
-	cat := refreshAndSaveCatalog(uvmEntry)
+	cat := refreshAndSaveCatalog(cliPkg)
 	if cat == nil {
 		return
 	}
 
 	var upgradable int
-	if uvmEntry.UpdateAvailable {
-		upgradable++
-	}
-	for _, r := range cat.Repos {
-		if r.UpdateAvailable {
+	for _, p := range cat.Packages {
+		if p.UpdateAvailable {
 			upgradable++
 		}
 	}
@@ -821,7 +826,7 @@ func handleUpgrade(args []string) {
 	}
 
 	lowerTarget := strings.ToLower(target)
-	upgradeSelfOnly := lowerTarget == "self" || lowerTarget == "uvm"
+	upgradeSelfOnly := lowerTarget == "self" || lowerTarget == "uvm" || lowerTarget == strings.ToLower(updater.DefaultRepo)
 	upgradeAll := target == "" || lowerTarget == "all"
 
 	if !upgradeAll && !upgradeSelfOnly {
@@ -881,10 +886,10 @@ func handleUpgrade(args []string) {
 		return
 	}
 
-	var outdated []runtime.CatalogRepoEntry
-	for _, r := range cat.Repos {
-		if len(r.InstalledVersions) > 0 && r.UpdateAvailable && r.LatestTag != "" {
-			outdated = append(outdated, r)
+	var outdated []runtime.CatalogPackage
+	for _, p := range cat.RuntimePackages() {
+		if len(p.InstalledVersions) > 0 && p.UpdateAvailable && p.LatestTag != "" {
+			outdated = append(outdated, p)
 		}
 	}
 	if len(outdated) == 0 {
@@ -896,15 +901,15 @@ func handleUpgrade(args []string) {
 	runtimesDir := config.GetStandardPaths().Runtimes
 	arch := hostQEMUArch()
 	var updatedAny bool
-	for _, r := range outdated {
+	for _, p := range outdated {
 		if *checkOnly {
-			fmt.Printf("  • %s: %s -> %s (would download & verify SHA-256)\n", r.Repo, strings.Join(r.InstalledVersions, ", "), r.LatestTag)
+			fmt.Printf("  • %s [%s]: %s -> %s (would download & verify SHA-256)\n", p.Repo, p.InstallMode, strings.Join(p.InstalledVersions, ", "), p.LatestTag)
 			continue
 		}
-		fmt.Printf("  • Upgrading %s (%s -> %s)...\n", r.Repo, strings.Join(r.InstalledVersions, ", "), r.LatestTag)
-		rtCfg := config.RuntimeConfig{Flavor: r.Repo, Version: r.LatestTag}
+		fmt.Printf("  • Upgrading %s [%s] (%s -> %s)...\n", p.Repo, p.InstallMode, strings.Join(p.InstalledVersions, ", "), p.LatestTag)
+		rtCfg := config.RuntimeConfig{Flavor: p.Repo, Version: p.LatestTag}
 		if _, err := runtime.EnsureRuntimeWithBase(rtCfg, arch, runtimesDir); err != nil {
-			fmt.Printf("    [ERROR] Failed to upgrade %s: %v\n", r.Repo, err)
+			fmt.Printf("    [ERROR] Failed to upgrade %s: %v\n", p.Repo, err)
 			continue
 		}
 		updatedAny = true
@@ -912,11 +917,7 @@ func handleUpgrade(args []string) {
 
 	if updatedAny {
 		fmt.Println("\nRefreshing catalog.json...")
-		_ = refreshAndSaveCatalog(&runtime.CatalogUVMEntry{
-			CurrentVersion:  plan.TargetVersion,
-			LatestTag:       plan.LatestVersion,
-			UpdateAvailable: false,
-		})
+		_ = refreshAndSaveCatalog(buildCLIPackage(plan.TargetVersion, plan, nil))
 	}
 }
 
