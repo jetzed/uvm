@@ -3,7 +3,6 @@ package runtime
 import (
 	"encoding/json"
 	"fmt"
-	"github.com/jetzed/uvm/pkg/config"
 	"io"
 	"net/http"
 	"os"
@@ -11,9 +10,13 @@ import (
 	"sort"
 	"strings"
 	"time"
+
+	"github.com/jetzed/uvm/pkg/config"
 )
 
 const (
+	// CatalogSchemaVersion is the schema version of catalog.json (v2 unified packages model).
+	CatalogSchemaVersion = 2
 	// CatalogFileName is stored under PathsConfig.Cache (never inside user config).
 	CatalogFileName = "catalog.json"
 	// DefaultCatalogRefreshInterval defines the 7-day periodic staleness threshold.
@@ -21,41 +24,59 @@ const (
 	// DefaultCatalogURL points to the repository's curated external catalog.
 	// Override or disable it by setting catalog_urls in config.yaml (catalog_urls: []).
 	DefaultCatalogURL = "https://raw.githubusercontent.com/jetzed/uvm/main/catalog/catalog.json"
+
+	// PackageKindCLI identifies the UVM CLI binary itself.
+	PackageKindCLI = "cli"
+	// PackageKindRuntime identifies an emulator runtime repository.
+	PackageKindRuntime = "runtime"
+
+	// InstallModeReplace replaces the single active executable in place.
+	InstallModeReplace = "replace"
+	// InstallModeSideBySide keeps multiple installed versions side by side for per-VM pinning.
+	InstallModeSideBySide = "side_by_side"
 )
 
-// CatalogAsset records a downloadable runtime archive discovered for a release.
+// CatalogAsset records a downloadable release archive discovered for a package.
 type CatalogAsset struct {
 	Name   string `json:"name"`
 	Size   int64  `json:"size"`
 	SHA256 string `json:"sha256,omitempty"`
 }
 
-// CatalogRepoEntry holds merged remote release and local installation state for one repo.
-type CatalogRepoEntry struct {
-	Repo              string         `json:"repo"` // "owner/repo"
+// CatalogPackage holds unified remote release and local installation state for any package
+// (either the UVM CLI itself or an emulator runtime).
+type CatalogPackage struct {
+	Repo              string         `json:"repo"`         // "owner/repo"
+	Kind              string         `json:"kind"`         // "cli" | "runtime"
+	InstallMode       string         `json:"install_mode"` // "replace" | "side_by_side"
 	SourceURL         string         `json:"source_url,omitempty"`
+	InstalledVersions []string       `json:"installed_versions,omitempty"`
 	LatestTag         string         `json:"latest_tag,omitempty"`
 	Assets            []CatalogAsset `json:"assets,omitempty"`
-	InstalledVersions []string       `json:"installed_versions,omitempty"`
 	UpdateAvailable   bool           `json:"update_available"`
 	Error             string         `json:"error,omitempty"`
 }
 
-// CatalogUVMEntry holds the cached release check state for the UVM CLI binary itself.
-type CatalogUVMEntry struct {
-	CurrentVersion  string `json:"current_version,omitempty"`
-	LatestTag       string `json:"latest_tag,omitempty"`
-	UpdateAvailable bool   `json:"update_available"`
-	Error           string `json:"error,omitempty"`
-}
-
 // Catalog is the unified cached catalog snapshot written by `uvm update`.
 type Catalog struct {
-	Schema              int                `json:"schema"`
-	LastCheckedAt       string             `json:"last_checked_at"`
-	RefreshIntervalDays int                `json:"refresh_interval_days"`
-	UVM                 *CatalogUVMEntry   `json:"uvm,omitempty"`
-	Repos               []CatalogRepoEntry `json:"repos"`
+	Schema              int              `json:"schema"`
+	LastCheckedAt       string           `json:"last_checked_at"`
+	RefreshIntervalDays int              `json:"refresh_interval_days"`
+	Packages            []CatalogPackage `json:"packages"`
+}
+
+// RuntimePackages returns only packages with kind == "runtime".
+func (c *Catalog) RuntimePackages() []CatalogPackage {
+	if c == nil {
+		return nil
+	}
+	var out []CatalogPackage
+	for _, p := range c.Packages {
+		if p.Kind == PackageKindRuntime {
+			out = append(out, p)
+		}
+	}
+	return out
 }
 
 // CatalogPath returns the cache path for catalog.json (OS cache when installed, <exeDir>/cache when portable).
@@ -70,11 +91,11 @@ func LoadCatalog(path string) (*Catalog, error) {
 		if os.IsNotExist(err) {
 			return nil, nil
 		}
-		return nil, fmt.Errorf("failed to read runtime catalog at %s: %w", path, err)
+		return nil, fmt.Errorf("failed to read catalog at %s: %w", path, err)
 	}
 	var cat Catalog
 	if err := json.Unmarshal(data, &cat); err != nil {
-		return nil, fmt.Errorf("failed to parse runtime catalog at %s: %w", path, err)
+		return nil, fmt.Errorf("failed to parse catalog at %s: %w", path, err)
 	}
 	return &cat, nil
 }
@@ -126,23 +147,26 @@ func IsCatalogStale(cat *Catalog, now time.Time, maxAge time.Duration) bool {
 	return now.Sub(checked) > maxAge
 }
 
-// CatalogRefreshInput defines the repos and optional external catalog URLs to refresh.
+// CatalogRefreshInput defines the repos, optional CLI package entry, and external catalog URLs to refresh.
 type CatalogRefreshInput struct {
 	Repos       []string
 	CatalogURLs []string
 	RuntimesDir string
 	Arch        string
+	CLIPackage  *CatalogPackage // Optional pre-checked CLI package entry (kind: "cli", install_mode: "replace")
 }
 
 type externalCatalogDoc struct {
-	Repos    []string `json:"repos"`
-	Runtimes []struct {
-		Repo string `json:"repo"`
-	} `json:"runtimes"`
+	Schema   int `json:"schema"`
+	Packages []struct {
+		Repo        string `json:"repo"`
+		Kind        string `json:"kind"`
+		InstallMode string `json:"install_mode"`
+	} `json:"packages"`
 }
 
-// RefreshCatalog queries GitHub Releases for all known repos (plus optional external
-// HTTPS catalog URLs) and merges them with locally installed 4-level runtime versions.
+// RefreshCatalog queries GitHub Releases for all known runtime repos (plus optional external
+// HTTPS catalog URLs) and merges them with locally installed 4-level versions and the optional CLI entry.
 func RefreshCatalog(input CatalogRefreshInput) (*Catalog, error) {
 	opts := defaultInstallerOptions()
 	opts.runtimesBase = input.RuntimesDir
@@ -171,7 +195,7 @@ func refreshCatalogWithOptions(input CatalogRefreshInput, opts installerOptions)
 		addRepo(r)
 	}
 
-	// Discover installed repos directly from the 4-level store.
+	// Discover installed runtimes directly from the 4-level store.
 	installedByRepo := make(map[string][]string)
 	for _, rt := range ListInstalledRuntimes(input.RuntimesDir, input.Arch) {
 		key := rt.Owner + "/" + rt.Repo
@@ -179,7 +203,7 @@ func refreshCatalogWithOptions(input CatalogRefreshInput, opts installerOptions)
 		installedByRepo[key] = appendUnique(installedByRepo[key], rt.Version)
 	}
 
-	// Optional external HTTPS catalog JSON lists (`{"repos": ["owner/repo", ...]}`).
+	// Fetch optional external HTTPS catalog lists (schema v2 packages[]).
 	for _, u := range input.CatalogURLs {
 		remoteRepos, err := fetchExternalCatalogRepos(opts, strings.TrimSpace(u))
 		if err != nil {
@@ -197,7 +221,18 @@ func refreshCatalogWithOptions(input CatalogRefreshInput, opts installerOptions)
 	sort.Strings(repoNames)
 
 	apiBase := strings.TrimRight(opts.apiBase, "/")
-	entries := make([]CatalogRepoEntry, 0, len(repoNames))
+	packages := make([]CatalogPackage, 0, len(repoNames)+1)
+
+	if input.CLIPackage != nil {
+		cli := *input.CLIPackage
+		if cli.Kind == "" {
+			cli.Kind = PackageKindCLI
+		}
+		if cli.InstallMode == "" {
+			cli.InstallMode = InstallModeReplace
+		}
+		packages = append(packages, cli)
+	}
 
 	for _, full := range repoNames {
 		owner, repo, err := config.ParseRepoFlavor(full)
@@ -207,8 +242,10 @@ func refreshCatalogWithOptions(input CatalogRefreshInput, opts installerOptions)
 		installed := installedByRepo[full]
 		sort.Strings(installed)
 
-		entry := CatalogRepoEntry{
+		entry := CatalogPackage{
 			Repo:              full,
+			Kind:              PackageKindRuntime,
+			InstallMode:       InstallModeSideBySide,
 			SourceURL:         fmt.Sprintf("https://github.com/%s/%s/releases", owner, repo),
 			InstalledVersions: installed,
 		}
@@ -217,7 +254,7 @@ func refreshCatalogWithOptions(input CatalogRefreshInput, opts installerOptions)
 		rel, err := fetchRelease(opts, apiURL)
 		if err != nil {
 			entry.Error = err.Error()
-			entries = append(entries, entry)
+			packages = append(packages, entry)
 			continue
 		}
 
@@ -238,14 +275,14 @@ func refreshCatalogWithOptions(input CatalogRefreshInput, opts installerOptions)
 		if entry.LatestTag != "" && len(installed) > 0 && !containsString(installed, entry.LatestTag) {
 			entry.UpdateAvailable = true
 		}
-		entries = append(entries, entry)
+		packages = append(packages, entry)
 	}
 
 	return &Catalog{
-		Schema:              1,
+		Schema:              CatalogSchemaVersion,
 		LastCheckedAt:       time.Now().UTC().Format(time.RFC3339),
 		RefreshIntervalDays: 7,
-		Repos:               entries,
+		Packages:            packages,
 	}, nil
 }
 
@@ -266,10 +303,13 @@ func fetchExternalCatalogRepos(opts installerOptions, url string) ([]string, err
 	if err := json.NewDecoder(io.LimitReader(resp.Body, maxChecksumDocSize)).Decode(&doc); err != nil {
 		return nil, err
 	}
-	repos := append([]string{}, doc.Repos...)
-	for _, rt := range doc.Runtimes {
-		if strings.TrimSpace(rt.Repo) != "" {
-			repos = append(repos, rt.Repo)
+	var repos []string
+	for _, pkg := range doc.Packages {
+		if pkg.Kind == PackageKindCLI {
+			continue
+		}
+		if strings.TrimSpace(pkg.Repo) != "" {
+			repos = append(repos, pkg.Repo)
 		}
 	}
 	return repos, nil
