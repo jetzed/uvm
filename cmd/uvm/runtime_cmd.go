@@ -57,8 +57,12 @@ func collectKnownRuntimeRepos(paths config.PathsConfig, userCfg *config.UserConf
 			if findErr != nil {
 				continue
 			}
-			if cfg, loadErr := config.LoadVMConfigRaw(cfgPath); loadErr == nil && cfg.Runtime.Flavor != "" {
-				repos = append(repos, cfg.Runtime.Flavor)
+			if cfg, loadErr := config.LoadVMConfigRaw(cfgPath); loadErr == nil {
+				for _, p := range cfg.Profiles {
+					if p.Runtime != nil && p.Runtime.Flavor != "" {
+						repos = append(repos, p.Runtime.Flavor)
+					}
+				}
 			}
 		}
 	}

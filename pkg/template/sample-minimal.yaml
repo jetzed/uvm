@@ -1,74 +1,26 @@
 # yaml-language-server: $schema=https://raw.githubusercontent.com/jetzed/uvm/main/pkg/template/vm.schema.json
-# UVM Minimal Fallback Configuration (Schema v2)
-# Neutral, OS-agnostic baseline embedded per ADR-0001.
-# Customize hardware, acceleration, graphics, ISOs, and port forwards directly in this file.
-# Full machine-readable schema (for editors & AI tools): run `uvm schema`
-# Full documentation: docs/specification.md
-
-version: "2"
+version: "3"
 name: "my-vm"
-os: "other"
 
-runtime:
-  # Required unless runtime.executable is set.
-  # Use an explicit GitHub repository reference "owner/repo".
-  flavor: "owner/repo"
-  version: "latest"
-
-hardware:
-  cpu:
-    cores: 2
-    sockets: 1
-    threads: 1
-    model: "host"
-  memory:
-    size: "4G"
-    balloon: false
-    free_page_reporting: false
-
-acceleration:
-  # Ultra-safe software fallback; switch to "raw-native" or "hyperv-safe" once configured.
-  mode: "tcg"
-  backend: "auto"
-
-graphics:
-  mode: "vga"
-  display: "sdl"
-  gl: false
-
-storage:
-  disks:
-    - path: "disk.qcow2"
-      size: "40G"
-      format: "qcow2"
-      interface: "virtio"
-      cache: "writeback"
-      aio: "threads"
-      discard: "unmap"
-  isos: []
-
-firmware:
-  type: "uefi"
-  vars: "edk2-i386-vars.fd"
-
-network:
-  # No guest service ports are hardcoded (ADR-0005).
-  # Add host/guest mappings explicitly via mode: "nat-portfwd" and ports: [...].
-  mode: "nat"
-  model: "virtio-net-pci"
-  ports: []
-
-peripherals:
-  audio: "none"
-  pointer: "tablet"
-  keyboard: "usb"
-  rng: true
-
-qmp:
-  host: "127.0.0.1"
-  port: 44000
-
-logging:
-  enabled: false
-
-extra_args: []
+profiles:
+  - name: "base"
+    default: true
+    runtime:
+      flavor: "owner/repo"
+      version: "latest"
+    disks:
+      - path: "disk.qcow2"
+        size: "40G"
+    firmware:
+      vars: "edk2-i386-vars.fd"
+    args:
+      - "-machine q35,accel=tcg"
+      - "-smp 2"
+      - "-m 4G"
+      - "-vga std"
+      - "-display sdl"
+      - "-drive file=disk.qcow2,format=qcow2,if=virtio,cache=writeback,aio=threads,discard=unmap"
+      - "-nic user,model=virtio-net-pci"
+      - "-device usb-tablet"
+      - "-device virtio-rng-pci"
+      - "-qmp tcp:127.0.0.1:44000,server,nowait"

@@ -2,19 +2,20 @@ package supervisor
 
 import (
 	"fmt"
-	"github.com/jetzed/uvm/pkg/config"
-	"github.com/jetzed/uvm/pkg/runtime"
 	"os"
 	"os/exec"
 	"path/filepath"
 	"strings"
+
+	"github.com/jetzed/uvm/pkg/config"
+	"github.com/jetzed/uvm/pkg/runtime"
 )
 
-// EnsureRuntimeAssets safely initializes missing relative virtual disks and UEFI NVRAM
-// variables before starting QEMU, while refusing to auto-create missing external paths
+// EnsureRuntimeAssets safely initializes missing relative virtual disks and per-profile
+// UEFI NVRAM variables before starting QEMU, while refusing to auto-create external paths
 // or modify files during dry-run checks.
-func EnsureRuntimeAssets(cfg *config.VMConfig, env *runtime.Environment, vmDir string, dryRun bool) error {
-	for _, d := range cfg.Storage.Disks {
+func EnsureRuntimeAssets(profile *config.ProfileConfig, env *runtime.Environment, vmDir string, dryRun bool) error {
+	for _, d := range profile.Disks {
 		if strings.TrimSpace(d.Path) == "" {
 			continue
 		}
@@ -63,26 +64,20 @@ func EnsureRuntimeAssets(cfg *config.VMConfig, env *runtime.Environment, vmDir s
 		}
 	}
 
-	// Provision per-machine UEFI NVRAM variables file if missing locally
-	if cfg.Firmware.Type == "uefi" && cfg.Firmware.Vars != "" && cfg.Firmware.Vars != "none" && !filepath.IsAbs(cfg.Firmware.Vars) {
-		varsDest := filepath.Join(vmDir, cfg.Firmware.Vars)
-		vmDirAbs, absDirErr := filepath.Abs(vmDir)
-		varsDestAbs, absDestErr := filepath.Abs(varsDest)
-		if absDirErr != nil || absDestErr != nil {
-			return fmt.Errorf("invalid UEFI NVRAM path %q", cfg.Firmware.Vars)
-		}
-		if rel, relErr := filepath.Rel(vmDirAbs, varsDestAbs); relErr != nil || rel == ".." || strings.HasPrefix(rel, ".."+string(os.PathSeparator)) {
-			return fmt.Errorf("refusing to write UEFI NVRAM outside VM directory: %q", cfg.Firmware.Vars)
-		}
-		if _, err := os.Stat(varsDestAbs); os.IsNotExist(err) && env != nil && env.ShareDir != "" {
+	// Provision per-profile UEFI NVRAM variables file inside profiles/<profile>/vars.fd.
+	if profile.Firmware != nil && profile.Firmware.Vars != "" && profile.Firmware.Vars != "none" {
+		profileDir := filepath.Join(vmDir, config.ProfileDir(profile.Name))
+		varsDest := filepath.Join(profileDir, "vars.fd")
+		if _, err := os.Stat(varsDest); os.IsNotExist(err) && env != nil && env.ShareDir != "" {
 			if dryRun {
-				fmt.Printf("[DRY-RUN] Note: UEFI NVRAM '%s' will be initialized from runtime assets on first start.\n", cfg.Firmware.Vars)
+				fmt.Printf("[DRY-RUN] Note: UEFI NVRAM '%s' will be initialized from runtime assets on first start.\n",
+					filepath.Join(config.ProfileDir(profile.Name), "vars.fd"))
 				return nil
 			}
 			candidates := []string{
-				filepath.Join(env.ShareDir, filepath.Base(varsDestAbs)),
+				filepath.Join(env.ShareDir, filepath.Base(profile.Firmware.Vars)),
 			}
-			if cfg.Machine.Arch == "aarch64" {
+			if profile.Arch == "aarch64" {
 				candidates = append(candidates,
 					filepath.Join(env.ShareDir, "edk2-arm-vars.fd"),
 					filepath.Join(env.ShareDir, "QEMU_VARS.fd"),
@@ -96,43 +91,17 @@ func EnsureRuntimeAssets(cfg *config.VMConfig, env *runtime.Environment, vmDir s
 			}
 			for _, src := range candidates {
 				if data, err := os.ReadFile(src); err == nil {
-					if writeErr := os.WriteFile(varsDestAbs, data, 0600); writeErr != nil { //nolint:gosec // G703: containment inside vmDir enforced above via filepath.Rel
-						return fmt.Errorf("failed to initialize UEFI NVRAM at '%s': %w", varsDestAbs, writeErr)
+					if mkErr := os.MkdirAll(profileDir, 0750); mkErr != nil {
+						return fmt.Errorf("failed to create profile dir '%s': %w", profileDir, mkErr)
 					}
-					fmt.Printf("[Provisioning] Initialized UEFI NVRAM: %s (from %s)\n", cfg.Firmware.Vars, filepath.Base(src))
+					if writeErr := os.WriteFile(varsDest, data, 0600); writeErr != nil {
+						return fmt.Errorf("failed to initialize UEFI NVRAM at '%s': %w", varsDest, writeErr)
+					}
+					fmt.Printf("[Provisioning] Initialized UEFI NVRAM: %s (from %s)\n",
+						filepath.Join(config.ProfileDir(profile.Name), "vars.fd"), filepath.Base(src))
 					break
 				}
 			}
-		}
-	}
-
-	// Validate configured ISO images before launching QEMU
-	for _, iso := range cfg.Storage.ISOs {
-		isoTrim := strings.TrimSpace(iso)
-		if isoTrim == "" {
-			continue
-		}
-		isoPath := isoTrim
-		if !filepath.IsAbs(isoPath) {
-			isoPath = filepath.Join(vmDir, isoPath)
-		}
-		fi, err := os.Stat(isoPath)
-		if err != nil {
-			if os.IsNotExist(err) {
-				if dryRun {
-					fmt.Printf("[DRY-RUN] Warning: installer ISO '%s' not found at %s.\n", isoTrim, isoPath)
-					continue
-				}
-				return fmt.Errorf("installer ISO '%s' not found at '%s' (verify storage.isos in vm.yaml)", isoTrim, isoPath)
-			}
-			return fmt.Errorf("failed to inspect ISO '%s': %w", isoPath, err)
-		}
-		if fi.IsDir() {
-			if dryRun {
-				fmt.Printf("[DRY-RUN] Warning: ISO path '%s' is a directory, expected an image file.\n", isoPath)
-				continue
-			}
-			return fmt.Errorf("ISO path '%s' is a directory, expected an image file", isoPath)
 		}
 	}
 

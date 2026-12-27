@@ -126,7 +126,7 @@ func TestCollectKnownRuntimeRepos(t *testing.T) {
 	if err := os.MkdirAll(vmDir, 0750); err != nil {
 		t.Fatal(err)
 	}
-	vmYAML := "version: \"2\"\nname: \"dev\"\nruntime:\n  flavor: \"org/vm-emu\"\n  version: \"v1.0.0\"\n"
+	vmYAML := "version: \"3\"\nname: \"dev\"\nprofiles:\n  - name: \"base\"\n    runtime:\n      flavor: \"org/vm-emu\"\n      version: \"v1.0.0\"\n"
 	if err := os.WriteFile(filepath.Join(vmDir, "vm.yaml"), []byte(vmYAML), 0600); err != nil {
 		t.Fatal(err)
 	}

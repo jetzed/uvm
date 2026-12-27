@@ -3,36 +3,32 @@ package config
 import (
 	"os"
 	"path/filepath"
-	"strings"
+	"reflect"
 	"testing"
-
-	"go.yaml.in/yaml/v3"
 )
 
-func TestLoadVMConfigSchemaV2(t *testing.T) {
+func TestLoadVMConfigSchemaV3(t *testing.T) {
 	yamlContent := `
-version: "2"
+version: "3"
 name: "test-vm"
-os: "windows"
-runtime:
-  flavor: "cmspam/winq-emu"
-  version: "alpha10"
-hardware:
-  cpu:
-    cores: 4
-  memory:
-    size: "12G"
-graphics:
-  mode: "venus-3d"
-storage:
-  disks:
-    - path: "disk.raw"
-      size: "60G"
-network:
-  mode: "nat-portfwd"
-  ports:
-    - host: 2223
-      guest: 22
+profiles:
+  - name: "base"
+    default: true
+    runtime:
+      flavor: "cmspam/winq-emu"
+      version: "alpha10"
+    disks:
+      - path: "disk.raw"
+        size: "60G"
+    args:
+      - "-smp 4"
+      - "-m 12G"
+      - "-qmp tcp:127.0.0.1:44001,server,nowait"
+  - name: "light"
+    extends: "base"
+    args:
+      - "-smp 2"
+      - "-m 4G"
 `
 	tmpDir := t.TempDir()
 	confPath := filepath.Join(tmpDir, "vm.yaml")
@@ -48,21 +44,31 @@ network:
 	if cfg.Version != SchemaVersion {
 		t.Errorf("expected version %q, got %q", SchemaVersion, cfg.Version)
 	}
-	// Neutral OS-agnostic defaults must NOT branch on cfg.OS ("windows").
-	if cfg.Machine.RTCBase != "utc" {
-		t.Errorf("expected neutral default rtc_base 'utc', got %q", cfg.Machine.RTCBase)
+	if len(cfg.Profiles) != 2 {
+		t.Fatalf("expected 2 profiles, got %d", len(cfg.Profiles))
 	}
-	if cfg.Acceleration.Mode != "tcg" {
-		t.Errorf("expected neutral default accel 'tcg', got %q", cfg.Acceleration.Mode)
+
+	def, _, err := SelectDefaultProfile(cfg)
+	if err != nil {
+		t.Fatalf("SelectDefaultProfile failed: %v", err)
 	}
-	if cfg.Peripherals.Audio != "none" {
-		t.Errorf("expected neutral default audio 'none', got %q", cfg.Peripherals.Audio)
+	if def.Name != "base" || def.Arch != "x86_64" {
+		t.Errorf("unexpected default profile: %+v", def)
 	}
-	if len(cfg.Storage.Disks) != 1 || cfg.Storage.Disks[0].Format != "raw" {
-		t.Errorf("expected disk format 'raw', got %+v", cfg.Storage.Disks)
+	if len(def.Disks) != 1 || def.Disks[0].Format != "raw" {
+		t.Errorf("expected auto-detected disk format 'raw', got %+v", def.Disks)
 	}
-	if len(cfg.Network.Ports) != 1 || cfg.Network.Ports[0].Host != 2223 {
-		t.Errorf("expected port forward 2223, got %+v", cfg.Network.Ports)
+
+	light, err := ResolveProfile(cfg, "light")
+	if err != nil {
+		t.Fatalf("ResolveProfile(light) failed: %v", err)
+	}
+	if light.Runtime == nil || light.Runtime.Flavor != "cmspam/winq-emu" {
+		t.Errorf("expected light profile to inherit runtime, got %+v", light.Runtime)
+	}
+	wantArgs := []string{"-smp 2", "-m 4G", "-qmp tcp:127.0.0.1:44001,server,nowait"}
+	if !reflect.DeepEqual(light.Args, wantArgs) {
+		t.Errorf("unexpected merged args:\ngot:  %#v\nwant: %#v", light.Args, wantArgs)
 	}
 }
 
@@ -71,25 +77,16 @@ func TestValidationErrors(t *testing.T) {
 		name string
 		yaml string
 	}{
-		{"legacy schema v1 rejected", "version: \"1\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\n"},
-		{"empty name", "version: \"2\"\nname: \"\"\nruntime:\n  flavor: \"owner/repo\"\n"},
-		{"invalid chars in name", "version: \"2\"\nname: \"my vm with spaces\"\nruntime:\n  flavor: \"owner/repo\"\n"},
-		{"path traversal in name", "version: \"2\"\nname: \"../bad\"\nruntime:\n  flavor: \"owner/repo\"\n"},
-		{"missing runtime flavor and executable", "version: \"2\"\nname: \"valid\"\n"},
-		{"legacy flat runtime flavor rejected", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"winq-emu\"\n"},
-		{"path traversal in runtime owner", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"../repo\"\n"},
-		{"path traversal in runtime version", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\n  version: \"../../evil\"\n"},
-		{"invalid memory size", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\nhardware:\n  memory:\n    size: \"0G\"\n"},
-		{"invalid accel mode", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\nacceleration:\n  mode: \"non-existent\"\n"},
-		{"invalid display backend", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\ngraphics:\n  display: \"x11\"\n"},
-		{"invalid firmware type", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\nfirmware:\n  type: \"coreboot\"\n"},
-		{"invalid disk format", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\nstorage:\n  disks:\n    - path: \"a.qcow2\"\n      format: \"iso\"\n"},
-		{"invalid disk size", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\nstorage:\n  disks:\n    - path: \"a.qcow2\"\n      size: \"big\"\n"},
-		{"invalid port range", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\nnetwork:\n  ports:\n    - host: 70000\n      guest: 22\n"},
-		{"invalid port protocol", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\nnetwork:\n  ports:\n    - host: 2222\n      guest: 22\n      protocol: \"icmp\"\n"},
-		{"invalid audio mode", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\nperipherals:\n  audio: \"oss\"\n"},
-		{"invalid pointer mode", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\nperipherals:\n  pointer: \"touchpad\"\n"},
-		{"invalid keyboard mode", "version: \"2\"\nname: \"valid\"\nruntime:\n  flavor: \"owner/repo\"\nperipherals:\n  keyboard: \"bt\"\n"},
+		{"legacy schema v2 rejected", "version: \"2\"\nname: \"valid\"\nprofiles:\n  - name: \"base\"\n    runtime:\n      flavor: \"owner/repo\"\n"},
+		{"empty name", "version: \"3\"\nname: \"\"\nprofiles:\n  - name: \"base\"\n    runtime:\n      flavor: \"owner/repo\"\n"},
+		{"invalid chars in name", "version: \"3\"\nname: \"my vm with spaces\"\nprofiles:\n  - name: \"base\"\n    runtime:\n      flavor: \"owner/repo\"\n"},
+		{"path traversal in name", "version: \"3\"\nname: \"../bad\"\nprofiles:\n  - name: \"base\"\n    runtime:\n      flavor: \"owner/repo\"\n"},
+		{"no profiles", "version: \"3\"\nname: \"valid\"\nprofiles: []\n"},
+		{"legacy flat runtime flavor rejected", "version: \"3\"\nname: \"valid\"\nprofiles:\n  - name: \"base\"\n    runtime:\n      flavor: \"winq-emu\"\n"},
+		{"path traversal in runtime owner", "version: \"3\"\nname: \"valid\"\nprofiles:\n  - name: \"base\"\n    runtime:\n      flavor: \"../repo\"\n"},
+		{"path traversal in runtime version", "version: \"3\"\nname: \"valid\"\nprofiles:\n  - name: \"base\"\n    runtime:\n      flavor: \"owner/repo\"\n      version: \"../../evil\"\n"},
+		{"invalid disk format", "version: \"3\"\nname: \"valid\"\nprofiles:\n  - name: \"base\"\n    runtime:\n      flavor: \"owner/repo\"\n    disks:\n      - path: \"a.qcow2\"\n        format: \"iso\"\n"},
+		{"invalid disk size", "version: \"3\"\nname: \"valid\"\nprofiles:\n  - name: \"base\"\n    runtime:\n      flavor: \"owner/repo\"\n    disks:\n      - path: \"a.qcow2\"\n        size: \"big\"\n"},
 	}
 
 	for _, tc := range testCases {
@@ -105,6 +102,47 @@ func TestValidationErrors(t *testing.T) {
 	}
 }
 
+func TestResolveProfileCycleAndMissingParent(t *testing.T) {
+	cycleCfg := &VMConfig{
+		Version: SchemaVersion,
+		Name:    "cycle",
+		Profiles: []ProfileConfig{
+			{Name: "a", Extends: "b"},
+			{Name: "b", Extends: "a"},
+		},
+	}
+	if _, err := ResolveProfile(cycleCfg, "a"); err == nil {
+		t.Error("expected error for cyclic inheritance")
+	}
+
+	missingCfg := &VMConfig{
+		Version: SchemaVersion,
+		Name:    "missing",
+		Profiles: []ProfileConfig{
+			{Name: "child", Extends: "ghost"},
+		},
+	}
+	if _, err := ResolveProfile(missingCfg, "child"); err == nil {
+		t.Error("expected error for missing parent profile")
+	}
+}
+
+func TestExtractQMPFromArgs(t *testing.T) {
+	net, addr, ok := ExtractQMPFromArgs([]string{"-m 4G", "-qmp tcp:127.0.0.1:4444,server,nowait"})
+	if !ok || net != "tcp" || addr != "127.0.0.1:4444" {
+		t.Fatalf("unexpected TCP QMP extraction: (%q, %q, %v)", net, addr, ok)
+	}
+
+	net, addr, ok = ExtractQMPFromArgs([]string{"-qmp", "unix:/tmp/vm.sock,server,nowait"})
+	if !ok || net != "unix" || addr != "/tmp/vm.sock" {
+		t.Fatalf("unexpected unix QMP extraction: (%q, %q, %v)", net, addr, ok)
+	}
+
+	if _, _, ok := ExtractQMPFromArgs([]string{"-m 4G"}); ok {
+		t.Fatal("expected ok=false when -qmp is absent")
+	}
+}
+
 func TestParseRepoFlavor(t *testing.T) {
 	owner, repo, err := ParseRepoFlavor("https://github.com/cmspam/winq-emu.git")
 	if err != nil || owner != "cmspam" || repo != "winq-emu" {
@@ -113,60 +151,6 @@ func TestParseRepoFlavor(t *testing.T) {
 	for _, bad := range []string{"", "winq-emu", "a/b/c", "../b", "a/..", "a/b?x=1", "a/."} {
 		if _, _, err := ParseRepoFlavor(bad); err == nil {
 			t.Errorf("expected ParseRepoFlavor(%q) to fail", bad)
-		}
-	}
-}
-
-func TestCompactYAMLSerializationOmitsEmptyOptionalFields(t *testing.T) {
-	glFalse := false
-	cfg := &VMConfig{
-		Version: SchemaVersion,
-		Name:    "compact-vm",
-		OS:      "other",
-		Machine: MachineConfig{Arch: "x86_64", Chipset: "q35", RTCBase: "utc"},
-		Runtime: RuntimeConfig{Flavor: "cmspam/winq-emu", Version: "latest"},
-		Hardware: HardwareConfig{
-			CPU:    CPUConfig{Cores: 2, Model: "host"},
-			Memory: MemoryConfig{Size: "4G"},
-		},
-		Acceleration: AccelConfig{Mode: "tcg", Backend: "auto"},
-		Graphics:     GraphicsConfig{Mode: "vga", Display: "sdl", GL: &glFalse},
-		Storage: StorageConfig{
-			Disks: []DiskConfig{{Path: "disk.qcow2", Size: "40G", Format: "qcow2", Interface: "virtio"}},
-		},
-		Firmware: FirmwareConfig{Type: "uefi", Vars: "edk2-i386-vars.fd"},
-		Network:  NetworkConfig{Mode: "nat", Model: "virtio-net-pci"},
-		Peripherals: PeripheralsConfig{
-			Audio: "none", Pointer: "tablet", Keyboard: "usb", RNG: true,
-		},
-		QMP: QMPConfig{Host: "127.0.0.1", Port: 44001},
-	}
-
-	raw, err := yaml.Marshal(cfg)
-	if err != nil {
-		t.Fatalf("yaml.Marshal failed: %v", err)
-	}
-	text := string(raw)
-
-	for _, unwanted := range []string{
-		"process_name:",
-		"boot_menu:",
-		"executable:",
-		"kernel_irqchip:",
-		"cpu_flags:",
-		"shared_folder:",
-		"webcam:",
-		"socket:",
-		"extra_args:",
-	} {
-		if strings.Contains(text, unwanted) {
-			t.Errorf("did not expect empty optional key %q in serialized YAML:\n%s", unwanted, text)
-		}
-	}
-
-	for _, required := range []string{"gl: false", "isos: []", "enabled: false"} {
-		if !strings.Contains(text, required) {
-			t.Errorf("expected explicit field %q to remain in serialized YAML:\n%s", required, text)
 		}
 	}
 }
@@ -203,7 +187,6 @@ func TestValidateAssetPatternAndUserConfig(t *testing.T) {
 		}
 	}
 
-	// Missing config.yaml returns (nil, nil) and must not create the file.
 	missingPath := filepath.Join(t.TempDir(), "config.yaml")
 	uc, err := LoadUserConfig(missingPath)
 	if err != nil || uc != nil {
@@ -213,7 +196,6 @@ func TestValidateAssetPatternAndUserConfig(t *testing.T) {
 		t.Errorf("LoadUserConfig must never create config.yaml automatically")
 	}
 
-	// Valid lazy config.yaml loads cleanly.
 	cfgPath := filepath.Join(t.TempDir(), "config.yaml")
 	body := "default_runtime:\n  flavor: \"omacom/try-omarchy-windows\"\n  version: \"v1.0.0\"\n  asset: \"winq-emu-*-portable.zip\"\n"
 	if err := os.WriteFile(cfgPath, []byte(body), 0600); err != nil {

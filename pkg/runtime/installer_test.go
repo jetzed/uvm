@@ -97,12 +97,9 @@ func TestEnsureRuntimeVerifiedViaAPIDigestAndLatestReuse(t *testing.T) {
 		client:       srv.Client(),
 		requireHTTPS: false,
 	}
-	cfg := &config.VMConfig{
-		Machine: config.MachineConfig{Arch: "x86_64"},
-		Runtime: config.RuntimeConfig{Flavor: "owner/repo", Version: "latest"},
-	}
+	rt := config.RuntimeConfig{Flavor: "owner/repo", Version: "latest"}
 
-	env, err := ensureRuntimeWithOptions(cfg, opts)
+	env, err := ensureRuntimeWithOptions(rt, "x86_64", opts)
 	if err != nil {
 		t.Fatalf("ensureRuntimeWithOptions failed: %v", err)
 	}
@@ -114,7 +111,7 @@ func TestEnsureRuntimeVerifiedViaAPIDigestAndLatestReuse(t *testing.T) {
 	}
 
 	// Second call must reuse the cached v1.2.3 folder without downloading again.
-	if _, err := ensureRuntimeWithOptions(cfg, opts); err != nil {
+	if _, err := ensureRuntimeWithOptions(rt, "x86_64", opts); err != nil {
 		t.Fatalf("second ensureRuntimeWithOptions failed: %v", err)
 	}
 	if downloadHits != 1 {
@@ -164,12 +161,9 @@ func TestEnsureRuntimeVerifiedViaChecksumSidecar(t *testing.T) {
 		client:       srv.Client(),
 		requireHTTPS: false,
 	}
-	cfg := &config.VMConfig{
-		Machine: config.MachineConfig{Arch: "x86_64"},
-		Runtime: config.RuntimeConfig{Flavor: "owner/repo", Version: "v2.0.0"},
-	}
+	rt := config.RuntimeConfig{Flavor: "owner/repo", Version: "v2.0.0"}
 
-	if _, err := ensureRuntimeWithOptions(cfg, opts); err != nil {
+	if _, err := ensureRuntimeWithOptions(rt, "x86_64", opts); err != nil {
 		t.Fatalf("expected sidecar SHA-256 verification to succeed, got %v", err)
 	}
 }
@@ -219,12 +213,9 @@ func TestEnsureRuntimeRejectsMissingOrBadChecksum(t *testing.T) {
 				client:       srv.Client(),
 				requireHTTPS: false,
 			}
-			cfg := &config.VMConfig{
-				Machine: config.MachineConfig{Arch: "x86_64"},
-				Runtime: config.RuntimeConfig{Flavor: "owner/repo", Version: "v1.0.0"},
-			}
+			rt := config.RuntimeConfig{Flavor: "owner/repo", Version: "v1.0.0"}
 
-			_, err := ensureRuntimeWithOptions(cfg, opts)
+			_, err := ensureRuntimeWithOptions(rt, "x86_64", opts)
 			if err == nil || !strings.Contains(err.Error(), tc.want) {
 				t.Fatalf("expected error containing %q, got %v", tc.want, err)
 			}
@@ -442,12 +433,9 @@ func TestEnsureRuntimeSupportsTarGz(t *testing.T) {
 		client:       srv.Client(),
 		requireHTTPS: false,
 	}
-	cfg := &config.VMConfig{
-		Machine: config.MachineConfig{Arch: "x86_64"},
-		Runtime: config.RuntimeConfig{Flavor: "owner/repo", Version: "v3.0.0"},
-	}
+	rt := config.RuntimeConfig{Flavor: "owner/repo", Version: "v3.0.0"}
 
-	env, err := ensureRuntimeWithOptions(cfg, opts)
+	env, err := ensureRuntimeWithOptions(rt, "x86_64", opts)
 	if err != nil {
 		t.Fatalf("ensureRuntimeWithOptions(.tar.gz) failed: %v", err)
 	}
@@ -530,11 +518,8 @@ func TestEnsureRuntimeDeduplicatesBySHA256AcrossReleases(t *testing.T) {
 		requireHTTPS: false,
 	}
 
-	cfg1 := &config.VMConfig{
-		Machine: config.MachineConfig{Arch: "x86_64"},
-		Runtime: config.RuntimeConfig{Flavor: "owner/repo", Version: "v1.0.0"},
-	}
-	if _, err := ensureRuntimeWithOptions(cfg1, opts); err != nil {
+	rt1 := config.RuntimeConfig{Flavor: "owner/repo", Version: "v1.0.0"}
+	if _, err := ensureRuntimeWithOptions(rt1, "x86_64", opts); err != nil {
 		t.Fatalf("v1.0.0 install failed: %v", err)
 	}
 	meta, err := ReadRuntimeMeta(filepath.Join(runtimes, "owner", "repo", "v1.0.0", "winq-emu-alpha10-portable"))
@@ -543,11 +528,8 @@ func TestEnsureRuntimeDeduplicatesBySHA256AcrossReleases(t *testing.T) {
 	}
 
 	// v1.1.0 carries the identical SHA-256 archive: must reuse v1.0.0 without downloading again.
-	cfg2 := &config.VMConfig{
-		Machine: config.MachineConfig{Arch: "x86_64"},
-		Runtime: config.RuntimeConfig{Flavor: "owner/repo", Version: "v1.1.0"},
-	}
-	env2, err := ensureRuntimeWithOptions(cfg2, opts)
+	rt2 := config.RuntimeConfig{Flavor: "owner/repo", Version: "v1.1.0"}
+	env2, err := ensureRuntimeWithOptions(rt2, "x86_64", opts)
 	if err != nil {
 		t.Fatalf("v1.1.0 dedup failed: %v", err)
 	}

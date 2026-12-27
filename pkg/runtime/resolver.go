@@ -119,21 +119,21 @@ func ResolveRuntimeAssetDir(runtimesBase, flavor, version, assetName string) (st
 
 // ResolveEnvironment locates emulator binaries strictly via explicit runtime.executable
 // or the isolated <runtimes>/<owner>/<repo>/<version> store (no PATH or flat-folder fallback).
-func ResolveEnvironment(cfg *config.VMConfig) (*Environment, error) {
-	return ResolveEnvironmentIn(cfg, config.GetStandardPaths().Runtimes)
+func ResolveEnvironment(rt config.RuntimeConfig, arch string) (*Environment, error) {
+	return ResolveEnvironmentIn(rt, arch, config.GetStandardPaths().Runtimes)
 }
 
 // ResolveEnvironmentIn resolves emulator binaries using an explicit runtimesBase directory
 // (used for portable --runtime-dir overrides).
-func ResolveEnvironmentIn(cfg *config.VMConfig, runtimesBase string) (*Environment, error) {
-	return resolveEnvironmentIn(cfg, runtimesBase)
+func ResolveEnvironmentIn(rt config.RuntimeConfig, arch string, runtimesBase string) (*Environment, error) {
+	return resolveEnvironmentIn(rt, arch, runtimesBase)
 }
 
 // ResolveEnvironmentAcross checks one or more runtime store bases in order (for example,
 // VM-local <vmDir>/runtimes followed by the shared user store), returning the first match.
-func ResolveEnvironmentAcross(cfg *config.VMConfig, bases ...string) (*Environment, string, error) {
-	if cfg.Runtime.Executable != "" {
-		env, err := resolveEnvironmentIn(cfg, "")
+func ResolveEnvironmentAcross(rt config.RuntimeConfig, arch string, bases ...string) (*Environment, string, error) {
+	if rt.Executable != "" {
+		env, err := resolveEnvironmentIn(rt, arch, "")
 		return env, "", err
 	}
 	var lastErr error
@@ -141,14 +141,14 @@ func ResolveEnvironmentAcross(cfg *config.VMConfig, bases ...string) (*Environme
 		if strings.TrimSpace(base) == "" {
 			continue
 		}
-		env, err := resolveEnvironmentIn(cfg, base)
+		env, err := resolveEnvironmentIn(rt, arch, base)
 		if err == nil {
 			return env, base, nil
 		}
 		lastErr = err
 	}
 	if lastErr == nil {
-		lastErr = fmt.Errorf("emulator runtime not found for %s@%s", cfg.Runtime.Flavor, cfg.Runtime.Version)
+		lastErr = fmt.Errorf("emulator runtime not found for %s@%s", rt.Flavor, rt.Version)
 	}
 	return nil, "", lastErr
 }
@@ -214,21 +214,21 @@ func assetDirMatches(dirName string, meta *Meta, pattern string) bool {
 	return false
 }
 
-func resolveEnvironmentIn(cfg *config.VMConfig, runtimesBase string) (*Environment, error) {
+func resolveEnvironmentIn(rt config.RuntimeConfig, arch string, runtimesBase string) (*Environment, error) {
 	// 1. Explicit executable override if provided
-	if cfg.Runtime.Executable != "" {
-		fi, err := os.Stat(cfg.Runtime.Executable)
+	if rt.Executable != "" {
+		fi, err := os.Stat(rt.Executable)
 		if err != nil {
-			return nil, fmt.Errorf("configured runtime.executable %q not found: %w", cfg.Runtime.Executable, err)
+			return nil, fmt.Errorf("configured runtime.executable %q not found: %w", rt.Executable, err)
 		}
 		if fi.IsDir() {
-			return nil, fmt.Errorf("configured runtime.executable %q is a directory", cfg.Runtime.Executable)
+			return nil, fmt.Errorf("configured runtime.executable %q is a directory", rt.Executable)
 		}
-		return buildEnvFromBinary(cfg.Runtime.Executable), nil
+		return buildEnvFromBinary(rt.Executable), nil
 	}
 
 	// 2. Strict 4-level isolated store (<runtimes>/<owner>/<repo>/<version>/<asset-stem>)
-	verDir, err := ResolveRuntimeDir(runtimesBase, cfg.Runtime.Flavor, cfg.Runtime.Version)
+	verDir, err := ResolveRuntimeDir(runtimesBase, rt.Flavor, rt.Version)
 	if err != nil {
 		return nil, err
 	}
@@ -236,7 +236,7 @@ func resolveEnvironmentIn(cfg *config.VMConfig, runtimesBase string) (*Environme
 	entries, err := os.ReadDir(verDir)
 	if err != nil {
 		return nil, fmt.Errorf("emulator runtime not found for %s@%s at %s",
-			cfg.Runtime.Flavor, cfg.Runtime.Version, verDir)
+			rt.Flavor, rt.Version, verDir)
 	}
 
 	type match struct {
@@ -249,12 +249,12 @@ func resolveEnvironmentIn(cfg *config.VMConfig, runtimesBase string) (*Environme
 			continue
 		}
 		assetDir := filepath.Join(verDir, entry.Name())
-		env := findQemuEnvInDir(assetDir, cfg.Machine.Arch)
+		env := findQemuEnvInDir(assetDir, arch)
 		if env == nil {
 			continue
 		}
 		meta, _ := ReadRuntimeMeta(assetDir)
-		if !assetDirMatches(entry.Name(), meta, cfg.Runtime.Asset) {
+		if !assetDirMatches(entry.Name(), meta, rt.Asset) {
 			continue
 		}
 		matches = append(matches, match{name: entry.Name(), env: env})
@@ -269,11 +269,11 @@ func resolveEnvironmentIn(cfg *config.VMConfig, runtimesBase string) (*Environme
 			names = append(names, m.name)
 		}
 		return nil, fmt.Errorf("multiple runtime packages found for %s@%s (%s); set runtime.asset in vm.yaml",
-			cfg.Runtime.Flavor, cfg.Runtime.Version, strings.Join(names, ", "))
+			rt.Flavor, rt.Version, strings.Join(names, ", "))
 	}
 
 	return nil, fmt.Errorf("emulator runtime not found for %s@%s at %s/<asset-stem>",
-		cfg.Runtime.Flavor, cfg.Runtime.Version, verDir)
+		rt.Flavor, rt.Version, verDir)
 }
 
 func buildEnvFromBinary(binPath string) *Environment {
@@ -382,25 +382,30 @@ func CollectUsedQMPPorts(machinesDir string) map[int]bool {
 		if err != nil {
 			continue
 		}
-		if cfg, err := config.LoadVMConfig(cfgPath); err == nil && cfg.QMP.Port > 0 {
-			used[cfg.QMP.Port] = true
+		cfg, err := config.LoadVMConfig(cfgPath)
+		if err != nil {
+			continue
+		}
+		for _, p := range cfg.Profiles {
+			if netw, addr, ok := config.ExtractQMPFromArgs(p.Args); ok && netw == "tcp" {
+				if _, portStr, splitErr := net.SplitHostPort(addr); splitErr == nil {
+					if port, convErr := strconv.Atoi(portStr); convErr == nil && port > 0 {
+						used[port] = true
+					}
+				}
+			}
 		}
 	}
 	return used
 }
 
-// ResolveQMPEndpoint derives the dial network, dial address, and QEMU -qmp transport specifier.
-func ResolveQMPEndpoint(cfg *config.VMConfig) (network string, addr string, qemuTransport string, err error) {
-	if cfg.QMP.Socket != "" {
-		return "unix", cfg.QMP.Socket, "unix:" + cfg.QMP.Socket, nil
-	}
-	if cfg.QMP.Port > 0 {
-		host := cfg.QMP.Host
-		if host == "" {
-			host = DefaultQMPHost
+// ResolveQMPEndpoint derives the dial network, dial address, and QEMU -qmp transport specifier
+// from a resolved profile's raw QEMU args.
+func ResolveQMPEndpoint(profile *config.ProfileConfig) (network string, addr string, qemuTransport string, err error) {
+	if profile != nil {
+		if netw, a, ok := config.ExtractQMPFromArgs(profile.Args); ok {
+			return netw, a, netw + ":" + a, nil
 		}
-		hp := net.JoinHostPort(host, strconv.Itoa(cfg.QMP.Port))
-		return "tcp", hp, "tcp:" + hp, nil
 	}
-	return "", "", "", fmt.Errorf("no QMP endpoint configured in vm.yaml (set qmp.port or qmp.socket)")
+	return "", "", "", fmt.Errorf("no -qmp endpoint found in profile args")
 }
